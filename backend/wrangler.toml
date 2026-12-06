@@ -51,7 +51,7 @@ name = "erms-api-production"
 ENVIRONMENT = "production"
 # Include workers.dev API origin clients + local tooling until custom domains are attached.
 # Add production Super Admin / Public Results HTTPS origins here when frontends are deployed.
-ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001,https://erms-api-production.hassankabeer8935.workers.dev"
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001,https://erms-api-production.hassankabeer8935.workers.dev,https://erms-super-admin.vercel.app,https://erms-public-web.vercel.app,https://erms-super-admin-shakefires-projects.vercel.app,https://erms-public-web-shakefires-projects.vercel.app"
 
 [[env.production.d1_databases]]
 binding = "DB"
