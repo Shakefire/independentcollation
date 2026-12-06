@@ -8,7 +8,8 @@ export const securityHeaders = createMiddleware<{ Bindings: Env; Variables: AppV
     c.res.headers.set("X-Frame-Options", "DENY");
     c.res.headers.set("Referrer-Policy", "no-referrer");
     c.res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    c.res.headers.set("Cross-Origin-Resource-Policy", "same-site");
+    // cross-origin: Vercel frontends and the mobile app must be able to read API responses.
+    c.res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     if (c.env.ENVIRONMENT === "production") {
       c.res.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     }

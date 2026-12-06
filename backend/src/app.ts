@@ -36,6 +36,20 @@ export function createApp() {
   });
 
   app.onError(errorHandler);
+
+  app.get("/", (c) =>
+    c.json({
+      success: true,
+      data: {
+        service: "erms-api",
+        health: "/api/v1/health",
+        ready: "/api/v1/ready",
+        publicElections: "/api/v1/public/elections",
+      },
+      meta: { requestId: c.get("requestId") },
+    }),
+  );
+
   app.notFound((c) => fail(c, 404, "NOT_FOUND", "Not found."));
 
   app.route("/api/v1", registerV1Routes());
