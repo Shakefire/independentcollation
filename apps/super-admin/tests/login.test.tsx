@@ -22,8 +22,8 @@ describe("login page", () => {
   it("validates required fields before submitting", async () => {
     render(<LoginForm />);
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("Enter user ID.")).toBeInTheDocument();
-    expect(screen.getByText("Enter password.")).toBeInTheDocument();
+    expect(await screen.findByText("Enter your User ID.")).toBeInTheDocument();
+    expect(screen.getByText("Enter your password.")).toBeInTheDocument();
   });
 
   it("toggles password visibility", () => {

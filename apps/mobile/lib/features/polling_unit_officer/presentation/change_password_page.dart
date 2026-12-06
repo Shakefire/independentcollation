@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/copy/branding.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
@@ -33,12 +34,17 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       setState(() => _error = 'Enter your current password.');
       return;
     }
-    if (_next.text.length < 8) {
-      setState(() => _error = 'New password must be at least 8 characters.');
+    final policyError = PasswordCopy.validateNewPassword(_next.text);
+    if (policyError != null) {
+      setState(() => _error = policyError);
       return;
     }
     if (_next.text != _confirm.text) {
-      setState(() => _error = 'New password and confirmation do not match.');
+      setState(() => _error = PasswordCopy.confirmMismatch);
+      return;
+    }
+    if (_current.text == _next.text) {
+      setState(() => _error = PasswordCopy.mustDiffer);
       return;
     }
     showAppToast(
@@ -56,6 +62,11 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
+          Text(
+            PasswordCopy.guidance,
+            style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 16),
           AppTextField(
             label: 'Current password',
             controller: _current,
@@ -81,10 +92,14 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             onChanged: (value) => setState(() => _obscure = !value),
           ),
           if (_error != null) ...[
-            Text(_error!, style: const TextStyle(color: AppColors.error)),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: const TextStyle(color: AppColors.danger, fontSize: 14),
+            ),
           ],
-          AppButton(label: 'Change Password', onPressed: _submit),
+          const SizedBox(height: 16),
+          AppButton(label: 'Update password', onPressed: _submit),
         ],
       ),
     );

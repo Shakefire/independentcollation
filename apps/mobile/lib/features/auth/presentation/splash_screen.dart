@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/copy/branding.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_logo.dart';
 
@@ -36,12 +37,8 @@ class _SplashScreenState extends State<SplashScreen> {
               AppLogo(size: 72),
               SizedBox(height: 24),
               Text(
-                'Election Management',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-              ),
-              SizedBox(height: 4),
-              Text(
-                'System',
+                Branding.productName,
+                textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
               ),
               Spacer(flex: 3),
@@ -52,7 +49,7 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
               SizedBox(height: 12),
               Text(
-                'Loading',
+                'Loading...',
                 style: TextStyle(fontSize: 13, color: AppColors.textMuted),
               ),
               SizedBox(height: 36),

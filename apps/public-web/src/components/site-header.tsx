@@ -12,7 +12,7 @@ export function SiteHeader() {
         <Link href="/" className="inline-flex min-h-11 items-center gap-3">
           <SystemMark />
           <span className="font-serif text-lg tracking-tight text-ink">
-            Election Results Portal
+            Independent Collation
           </span>
         </Link>
         <Link

@@ -74,7 +74,7 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Election Management System',
+      title: 'Independent Collation',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       home: _showSplash

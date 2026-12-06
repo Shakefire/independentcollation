@@ -164,7 +164,7 @@ class _StateAdminShellState extends State<StateAdminShell> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('ERMS'),
+        title: const Text('Independent Collation'),
         actions: [
           IconButton(
             tooltip: 'Notifications',

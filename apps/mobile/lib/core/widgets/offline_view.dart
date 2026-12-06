@@ -18,7 +18,7 @@ class OfflineView extends StatelessWidget {
     return StatusView(
       icon: Icons.wifi_off_outlined,
       iconColor: AppColors.textMuted,
-      title: "You're offline",
+      title: "You're offline.",
       message: 'Check your connection and try again.',
       primaryLabel: onRetry == null ? null : 'Try again',
       onPrimary: onRetry,

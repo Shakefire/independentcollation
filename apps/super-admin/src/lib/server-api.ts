@@ -49,7 +49,11 @@ export async function serverApiFetch<T>(
     token = (await refreshAccessToken()) ?? undefined;
   }
   if (!token) {
-    throw new ApiClientError(401, "UNAUTHORIZED", "Your session has expired. Sign in again.");
+    throw new ApiClientError(
+      401,
+      "UNAUTHORIZED",
+      "Your session has expired. Sign in again to continue.",
+    );
   }
 
   const execute = async (accessToken: string) => {
@@ -75,7 +79,11 @@ export async function serverApiFetch<T>(
   if (response.status === 401) {
     const refreshed = await refreshAccessToken();
     if (!refreshed) {
-      throw new ApiClientError(401, "UNAUTHORIZED", "Your session has expired. Sign in again.");
+      throw new ApiClientError(
+      401,
+      "UNAUTHORIZED",
+      "Your session has expired. Sign in again to continue.",
+    );
     }
     response = await execute(refreshed);
   }

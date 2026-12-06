@@ -82,7 +82,7 @@ class WardAccountPage extends StatelessWidget {
     final confirmed = await showAppConfirmDialog(
       context: context,
       title: 'Sign out',
-      message: 'Sign out of the Election Management System?',
+      message: 'Sign out of Independent Collation?',
       confirmLabel: 'Sign out',
     );
     if (confirmed != true || !context.mounted) return;

@@ -42,7 +42,12 @@ describe("API client", () => {
       "fetch",
       vi.fn().mockResolvedValue(
         Response.json(
-          { error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password." } },
+          {
+            error: {
+              code: "INVALID_CREDENTIALS",
+              message: "Unable to sign in. Check your User ID and password and try again.",
+            },
+          },
           { status: 401 },
         ),
       ),

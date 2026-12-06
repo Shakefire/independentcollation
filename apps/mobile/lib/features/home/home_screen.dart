@@ -41,7 +41,7 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Field'),
+        title: const Text('Independent Collation'),
         actions: [
           TextButton(
             onPressed: () async => onSignOut(),

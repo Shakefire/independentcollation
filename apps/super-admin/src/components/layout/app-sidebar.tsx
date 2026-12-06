@@ -158,7 +158,7 @@ export function AppSidebar() {
         </nav>
         <div className={`border-t border-line px-3 py-4 ${collapsed ? "md:hidden" : ""}`}>
           <p className="text-sm font-semibold text-ink">Super Admin</p>
-          <p className="text-xs text-muted">Election Results Management</p>
+          <p className="text-xs text-muted">Independent Collation</p>
         </div>
       </aside>
     </>

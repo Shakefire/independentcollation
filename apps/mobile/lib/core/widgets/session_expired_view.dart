@@ -13,7 +13,7 @@ class SessionExpiredView extends StatelessWidget {
     return StatusView(
       icon: Icons.lock_outline,
       iconColor: AppColors.primary,
-      title: 'Session expired',
+      title: 'Your session has expired. Sign in again.',
       message: 'Sign in again to continue.',
       primaryLabel: 'Sign in',
       onPrimary: onSignIn,

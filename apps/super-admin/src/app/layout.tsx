@@ -10,8 +10,8 @@ const sans = Public_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Election Management System",
-  description: "Central administration for the election results system.",
+  title: "Independent Collation",
+  description: "Central administration for Independent Collation.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

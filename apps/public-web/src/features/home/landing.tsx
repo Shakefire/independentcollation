@@ -93,11 +93,11 @@ export function Landing() {
     <main className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
       <section className="max-w-3xl">
         <h1 className="font-serif text-4xl tracking-tight text-ink sm:text-5xl">
-          Find and explore officially published election results.
+          Explore published election results.
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-7 text-muted sm:text-lg">
-          Browse published contests by election and location. Only officially released figures are
-          shown on this site.
+          Browse published contests by election and location. Only results officially released for
+          publication are displayed here.
         </p>
       </section>
 
@@ -123,7 +123,7 @@ export function Landing() {
       {loading ? <LoadingBlock label="Loading published elections..." /> : null}
       {!loading && error ? (
         <EmptyState
-          title="Results service unavailable"
+          title="The results service is temporarily unavailable. Try again."
           description={error}
           actionHref="/"
           actionLabel="Retry"
@@ -140,7 +140,7 @@ export function Landing() {
               onChange={(event) => void onElectionChange(event.target.value)}
             >
               {elections.length === 0 ? (
-                <option value="">No published elections</option>
+                <option value="">No published elections are available yet.</option>
               ) : (
                 elections.map((election) => (
                   <option key={election.id} value={election.id}>
@@ -160,7 +160,7 @@ export function Landing() {
               disabled={contests.length === 0}
             >
               {contests.length === 0 ? (
-                <option value="">No published contests</option>
+                <option value="">No published contests are available for this election.</option>
               ) : (
                 contests.map((contest) => (
                   <option key={contest.id} value={contest.id}>
@@ -189,8 +189,8 @@ export function Landing() {
         </p>
         {!loading && elections.length === 0 ? (
           <EmptyState
-            title="No published elections yet"
-            description="When election results are officially published, they will appear on this page."
+            title="No published elections are available yet."
+            description="When election results are officially released for publication, they will appear on this page."
           />
         ) : null}
         <ul className="mt-6 space-y-3">

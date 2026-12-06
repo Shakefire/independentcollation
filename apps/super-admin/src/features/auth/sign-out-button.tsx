@@ -35,7 +35,7 @@ export function SignOutButton() {
       <ConfirmDialog
         open={open}
         title="Sign out"
-        message="Sign out of the Super Admin console? You will need to sign in again to continue."
+        message="Sign out of Independent Collation? You will need to sign in again to continue."
         cancelLabel="Cancel"
         confirmLabel={pending ? "Signing out..." : "Log out"}
         onCancel={() => {

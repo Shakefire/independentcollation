@@ -435,7 +435,7 @@ export async function createManagedUser(
       userId: id,
       type: "account.created",
       title: "Account created",
-      body: "Your ERMS account was created. Sign in with the temporary password provided by your administrator and change it immediately.",
+      body: "Your Independent Collation account was created. Sign in with the temporary password provided by your administrator and change it immediately.",
       entityType: "user",
       entityId: id,
     });

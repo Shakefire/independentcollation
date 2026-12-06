@@ -7,7 +7,7 @@ class EmptyView extends StatelessWidget {
   const EmptyView({
     super.key,
     this.icon = Icons.inbox_outlined,
-    this.title = 'Nothing here yet',
+    this.title = 'Nothing to display yet.',
     this.message = 'There is nothing to display at the moment.',
     this.actionLabel,
     this.onAction,

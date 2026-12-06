@@ -16,7 +16,7 @@ export const authentication = createMiddleware<{ Bindings: Env; Variables: AppVa
     const header = c.req.header("authorization") ?? "";
     const [scheme, token] = header.split(" ");
     if (scheme !== "Bearer" || !token) {
-      throw new AppError(401, "UNAUTHORIZED", "Authentication is required.");
+      throw new AppError(401, "UNAUTHORIZED", "Authentication is required. Sign in to continue.");
     }
     const result = await authenticateAccessToken(
       c.env.DB,

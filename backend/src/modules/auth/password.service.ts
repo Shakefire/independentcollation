@@ -32,7 +32,7 @@ export async function changePassword(
   const databaseClient = db(database);
   const user = await findUserById(databaseClient, input.userId);
   if (!user || user.accountStatus === "deleted") {
-    throw new AppError(401, "UNAUTHORIZED", "Authentication is required.");
+    throw new AppError(401, "UNAUTHORIZED", "Authentication is required. Sign in to continue.");
   }
   if (input.requireCurrent !== false) {
     const ok = await verifyPassword(input.currentPassword, user.passwordHash);
@@ -41,7 +41,11 @@ export async function changePassword(
     }
   }
   if (input.currentPassword === input.newPassword) {
-    throw new AppError(400, "VALIDATION_ERROR", "New password must be different from the current password.");
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "New password must be different from your current password.",
+    );
   }
 
   const now = new Date().toISOString();
@@ -77,7 +81,9 @@ export async function completeFirstLoginPasswordChange(
 ): Promise<void> {
   const databaseClient = db(database);
   const user = await findUserById(databaseClient, input.userId);
-  if (!user) throw new AppError(401, "UNAUTHORIZED", "Authentication is required.");
+  if (!user) {
+    throw new AppError(401, "UNAUTHORIZED", "Authentication is required. Sign in to continue.");
+  }
   const account = await loadAccountRecord(databaseClient, user);
   if (!account.mustChangePassword) {
     throw new AppError(400, "VALIDATION_ERROR", "A first-login password change is not required.");

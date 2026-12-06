@@ -134,7 +134,7 @@ export function ResultsWorkspace({
   if (!contest) {
     return (
       <EmptyState
-        title="No published contests"
+        title="No published contests are available for this election."
         description="This election has no contests with an active publication."
         actionHref="/"
         actionLabel="Back home"
@@ -470,8 +470,8 @@ function ResultsView({
             <strong className="text-ink">
               {data.leadingParty.partyAcronym} ({formatNumber(data.leadingParty.votes)} votes)
             </strong>
-            . This is not an official winner declaration unless your publication authority states
-            otherwise.
+            . This indicates the highest vote total in the published figures and is not a declared
+            winner.
           </p>
         ) : null}
       </section>

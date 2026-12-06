@@ -17,13 +17,15 @@ export function apiBaseUrl(): string {
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const base = apiBaseUrl();
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl()}${path}`, {
+    response = await fetch(`${base}${path}`, {
       ...init,
       headers: { "content-type": "application/json", ...init?.headers },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiClientError) throw error;
     throw new ApiClientError(0, "NETWORK", "The API could not be reached.");
   }
 

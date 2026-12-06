@@ -19,9 +19,8 @@ void main() {
         home: SplashScreen(onReady: () {}),
       ),
     );
-    expect(find.text('Election Management'), findsOneWidget);
-    expect(find.text('System'), findsOneWidget);
-    expect(find.text('Loading'), findsOneWidget);
+    expect(find.text('Independent Collation'), findsOneWidget);
+    expect(find.text('Loading...'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 900));
   });
 
@@ -36,14 +35,14 @@ void main() {
       ),
     );
 
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Welcome to Independent Collation'), findsOneWidget);
     expect(find.text('User ID'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
 
     await tester.tap(find.text('Sign in'));
     await tester.pump();
-    expect(find.text('Enter user ID.'), findsOneWidget);
-    expect(find.text('Enter password.'), findsOneWidget);
+    expect(find.text('Enter your User ID.'), findsOneWidget);
+    expect(find.text('Enter your password.'), findsOneWidget);
   });
 
   testWidgets('password visibility toggles', (tester) async {
@@ -96,7 +95,7 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: EmptyView())),
     );
-    expect(find.text('Nothing here yet'), findsOneWidget);
+    expect(find.text('Nothing to display yet.'), findsOneWidget);
   });
 
   testWidgets('confirmation dialog returns a choice', (tester) async {

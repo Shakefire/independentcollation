@@ -15,7 +15,7 @@ export function requireJurisdiction(resolveTarget: (c: {
   return createMiddleware<{ Bindings: Env; Variables: AppVariables }>(async (c, next) => {
     const user = c.get("user");
     if (!user) {
-      throw new AppError(401, "UNAUTHORIZED", "Authentication is required.");
+      throw new AppError(401, "UNAUTHORIZED", "Authentication is required. Sign in to continue.");
     }
     const target = await resolveTarget(c);
     await assertCanAccessGeography(c.env.DB, user, target);

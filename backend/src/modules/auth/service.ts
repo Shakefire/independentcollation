@@ -131,7 +131,11 @@ export async function login(
         detail: { reason: "invalid_credentials", requestId },
       });
     }
-    throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password.");
+    throw new AppError(
+      401,
+      "INVALID_CREDENTIALS",
+      "Unable to sign in. Check your User ID and password and try again.",
+    );
   }
 
   const account = await loadAccountRecord(databaseClient, user);
@@ -243,7 +247,7 @@ export async function getAuthenticatedContext(
 ): Promise<PublicUser> {
   const user = await findUserById(db(database), userId);
   if (!user || user.accountStatus !== "active") {
-    throw new AppError(401, "INVALID_SESSION", "The session is no longer valid.");
+    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
   return toPublicUser(await loadAccountRecord(db(database), user));
 }

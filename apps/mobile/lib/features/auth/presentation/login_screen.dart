@@ -50,8 +50,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final userId = _userId.text.trim();
     final password = _password.text;
     setState(() {
-      _userIdError = userId.isEmpty ? 'Enter user ID.' : null;
-      _passwordError = password.isEmpty ? 'Enter password.' : null;
+      _userIdError = userId.isEmpty ? 'Enter your User ID.' : null;
+      _passwordError = password.isEmpty ? 'Enter your password.' : null;
       _formError = null;
     });
     return _userIdError == null && _passwordError == null;
@@ -74,13 +74,15 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       setState(() {
         _phase = _LoginPhase.authError;
-        _formError = 'Check your username and password and try again.';
+        _formError =
+            'Unable to sign in. Check your User ID and password and try again.';
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _phase = _LoginPhase.authError;
-        _formError = 'Check your username and password and try again.';
+        _formError =
+            'Unable to sign in. Check your User ID and password and try again.';
       });
     }
   }
@@ -98,7 +100,8 @@ class _LoginScreenState extends State<LoginScreen> {
         body: ErrorView(
           title: 'Unable to sign in',
           message:
-              _formError ?? 'Check your username and password and try again.',
+              _formError ??
+              'Unable to sign in. Check your User ID and password and try again.',
           onRetry: () => setState(() => _phase = _LoginPhase.form),
         ),
       ),
@@ -123,19 +126,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 const AppLogo(size: 56),
                 const SizedBox(height: 28),
                 const Text(
-                  'Welcome back',
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+                  'Welcome to Independent Collation',
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Sign in to continue',
+                  'Sign in with your assigned User ID and password.',
                   style: TextStyle(fontSize: 16, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 32),
                 AppTextField(
                   label: 'User ID',
                   controller: _userId,
-                  hint: 'Enter user ID',
+                  hint: 'Enter your User ID',
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.username],
@@ -149,7 +152,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 AppTextField(
                   label: 'Password',
                   controller: _password,
-                  hint: 'Enter password',
+                  hint: 'Enter your password',
                   obscureText: _obscure,
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.password],
@@ -164,7 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 AppButton(label: 'Sign in', onPressed: _submit),
                 const SizedBox(height: 28),
                 const Text(
-                  'Need help signing in?',
+                  'If you cannot sign in, contact an authorised administrator to reset your password.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, color: AppColors.textMuted),
                 ),

@@ -59,7 +59,7 @@ describe("public pages", () => {
     render(<Landing />);
     expect(
       screen.getByRole("heading", {
-        name: /Find and explore officially published election results/i,
+        name: /Explore published election results/i,
       }),
     ).toBeTruthy();
     await waitFor(() => {

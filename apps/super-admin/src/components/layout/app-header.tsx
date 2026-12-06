@@ -15,7 +15,7 @@ export function AppHeader({
         <SystemMark />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold tracking-wide">
-            Election Results Management System
+            Independent Collation
           </p>
           <p className="truncate text-xs text-white/75">SUPER ADMINISTRATION</p>
         </div>

@@ -8,7 +8,7 @@ const sans = Public_Sans({ subsets: ["latin"], variable: "--font-public-sans" })
 const serif = Source_Serif_4({ subsets: ["latin"], variable: "--font-source-serif" });
 
 export const metadata: Metadata = {
-  title: "Election Results Portal",
+  title: "Independent Collation",
   description: "Public election information and officially published results.",
 };
 

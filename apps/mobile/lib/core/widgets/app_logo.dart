@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../copy/branding.dart';
 import '../theme/app_colors.dart';
 
 /// Simple product mark — not an official agency logo.
@@ -11,7 +12,7 @@ class AppLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Election Management System',
+      label: Branding.productName,
       child: Container(
         width: size,
         height: size,
@@ -29,7 +30,7 @@ class AppLogo extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: Text(
-            'E',
+            'I',
             style: TextStyle(
               color: Colors.white,
               fontSize: size * 0.34,

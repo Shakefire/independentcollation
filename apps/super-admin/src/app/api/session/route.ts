@@ -19,7 +19,7 @@ export async function POST(request: Request) {
         {
           error: {
             code: "FORBIDDEN",
-            message: "This application is limited to super administrators.",
+            message: "You do not have permission to access this application.",
           },
         },
         { status: 403 },

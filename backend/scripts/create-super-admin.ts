@@ -12,7 +12,7 @@ if (process.argv.includes("--remote")) {
 
 if (!email.includes("@") || password.length < 12) {
   console.error(
-    "Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD (at least 12 characters), then run this script again.",
+    "Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD (at least 8 characters with upper, lower, and a digit), then run this script again.",
   );
   process.exit(1);
 }

@@ -20,8 +20,8 @@ export function LoginForm({ initialError = "" }: { initialError?: string }) {
     const username = String(form.get("username") ?? "").trim();
     const password = String(form.get("password") ?? "");
 
-    const nextUsernameError = username ? "" : "Enter user ID.";
-    const nextPasswordError = password ? "" : "Enter password.";
+    const nextUsernameError = username ? "" : "Enter your User ID.";
+    const nextPasswordError = password ? "" : "Enter your password.";
     setUsernameError(nextUsernameError);
     setPasswordError(nextPasswordError);
     setError("");
@@ -45,8 +45,8 @@ export function LoginForm({ initialError = "" }: { initialError?: string }) {
         const err = body && "error" in body ? body.error : null;
         setError(
           err?.code === "FORBIDDEN"
-            ? err.message
-            : "Unable to sign in. Check your username and password and try again.",
+            ? "You do not have permission to access this application."
+            : "Unable to sign in. Check your User ID and password and try again.",
         );
         return;
       }
@@ -57,7 +57,7 @@ export function LoginForm({ initialError = "" }: { initialError?: string }) {
       }
       window.location.assign("/dashboard");
     } catch {
-      setError("The server could not be reached.");
+      setError("The server could not be reached. Check your connection and try again.");
     } finally {
       setPending(false);
     }
@@ -69,7 +69,7 @@ export function LoginForm({ initialError = "" }: { initialError?: string }) {
         label="User ID"
         name="username"
         autoComplete="username"
-        placeholder="Enter user ID"
+        placeholder="Enter your User ID"
         error={usernameError}
         disabled={pending}
       />
@@ -77,7 +77,7 @@ export function LoginForm({ initialError = "" }: { initialError?: string }) {
         label="Password"
         name="password"
         autoComplete="current-password"
-        placeholder="Enter password"
+        placeholder="Enter your password"
         showPasswordToggle
         error={passwordError}
         disabled={pending}
@@ -88,7 +88,7 @@ export function LoginForm({ initialError = "" }: { initialError?: string }) {
         </p>
       ) : null}
       <Button type="submit" disabled={pending} className="mt-1 w-full uppercase tracking-wide">
-        {pending ? <InlineLoading /> : "Sign in"}
+        {pending ? <InlineLoading label="Signing in..." /> : "Sign in"}
       </Button>
     </form>
   );

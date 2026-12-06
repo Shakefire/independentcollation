@@ -79,15 +79,15 @@ export async function authenticateAccessToken(
     .limit(1);
   const session = rows[0];
   if (!session || session.accessExpiresAt <= now) {
-    throw new AppError(401, "INVALID_SESSION", "The session is no longer valid.");
+    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
   const user = await findUserById(databaseClient, session.userId);
   if (!user) {
-    throw new AppError(401, "INVALID_SESSION", "The session is no longer valid.");
+    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
   const account = await loadAccountRecord(databaseClient, user);
   if (account.accountStatus !== "active") {
-    throw new AppError(401, "INVALID_SESSION", "The session is no longer valid.");
+    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
   return { sessionId: session.id, account };
 }
@@ -107,15 +107,15 @@ export async function authenticateRefreshToken(
     .limit(1);
   const session = rows[0];
   if (!session || session.refreshExpiresAt <= now) {
-    throw new AppError(401, "INVALID_SESSION", "The session is no longer valid.");
+    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
   const user = await findUserById(databaseClient, session.userId);
   if (!user) {
-    throw new AppError(401, "INVALID_SESSION", "The session is no longer valid.");
+    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
   const account = await loadAccountRecord(databaseClient, user);
   if (account.accountStatus !== "active") {
-    throw new AppError(401, "INVALID_SESSION", "The session is no longer valid.");
+    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
   return { sessionId: session.id, account };
 }
