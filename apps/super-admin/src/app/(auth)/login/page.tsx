@@ -8,7 +8,7 @@ import { isUiOnlyMode } from "@/lib/ui-demo";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; passwordUpdated?: string }>;
 }) {
   if (!isUiOnlyMode()) {
     const user = await getCurrentUser();
@@ -25,6 +25,10 @@ export default async function LoginPage({
       : params.error === "session"
         ? "Session expired. Sign in again to continue."
         : "";
+  const passwordUpdatedNotice =
+    params.passwordUpdated === "1"
+      ? "Password updated. Sign in again with your new password."
+      : "";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-white px-4 py-10">
@@ -39,6 +43,11 @@ export default async function LoginPage({
             Super Admin access only. Accounts are created by administrators.
           </p>
         </div>
+        {passwordUpdatedNotice ? (
+          <p className="mt-6 rounded border border-pine/30 bg-pine-soft px-3 py-2 text-sm text-pine" role="status">
+            {passwordUpdatedNotice}
+          </p>
+        ) : null}
         <div className="mt-8">
           <LoginForm initialError={initialError} />
         </div>

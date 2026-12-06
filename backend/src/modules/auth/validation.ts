@@ -11,8 +11,20 @@ export const refreshSchema = z.object({
 });
 
 export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH),
-  newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
+  currentPassword: z.string().min(1, "Current password is required.").max(PASSWORD_MAX_LENGTH),
+  newPassword: z
+    .string()
+    .min(
+      PASSWORD_MIN_LENGTH,
+      `Password must be between ${PASSWORD_MIN_LENGTH} and ${PASSWORD_MAX_LENGTH} characters.`,
+    )
+    .max(
+      PASSWORD_MAX_LENGTH,
+      `Password must be between ${PASSWORD_MIN_LENGTH} and ${PASSWORD_MAX_LENGTH} characters.`,
+    )
+    .refine((value) => /[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value), {
+      message: "Password must include uppercase, lowercase, and a digit.",
+    }),
 });
 
 export function validationMessage(error: z.ZodError): string {

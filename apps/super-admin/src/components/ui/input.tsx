@@ -5,12 +5,14 @@ import { useId, useState, type InputHTMLAttributes } from "react";
 type Props = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
   error?: string;
+  hint?: string;
   showPasswordToggle?: boolean;
 };
 
 export function Input({
   label,
   error,
+  hint,
   showPasswordToggle = false,
   className = "",
   type = "text",
@@ -21,6 +23,9 @@ export function Input({
   const inputId = id ?? generatedId;
   const [visible, setVisible] = useState(false);
   const resolvedType = showPasswordToggle ? (visible ? "text" : "password") : type;
+  const describedBy = [error ? `${inputId}-error` : null, hint ? `${inputId}-hint` : null]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -35,7 +40,7 @@ export function Input({
             error ? "border-danger" : "border-line"
           } ${showPasswordToggle ? "pr-12" : ""} ${className}`}
           aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${inputId}-error` : undefined}
+          aria-describedby={describedBy || undefined}
           {...props}
         />
         {showPasswordToggle ? (
@@ -49,6 +54,11 @@ export function Input({
           </button>
         ) : null}
       </div>
+      {hint && !error ? (
+        <p id={`${inputId}-hint`} className="text-sm text-muted">
+          {hint}
+        </p>
+      ) : null}
       {error ? (
         <p id={`${inputId}-error`} className="text-sm text-danger" role="alert">
           {error}
