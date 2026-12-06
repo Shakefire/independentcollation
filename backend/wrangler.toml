@@ -1,0 +1,75 @@
+# Local development defaults. Production bindings live under [env.production].
+# Local scripts never target production resources.
+
+name = "erms-api-local"
+main = "src/index.ts"
+compatibility_date = "2026-03-10"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[vars]
+ENVIRONMENT = "development"
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001,http://localhost:56833,http://127.0.0.1:56833"
+
+# Local-only placeholder D1. Do not use this id in production.
+[[d1_databases]]
+binding = "DB"
+database_name = "erms-local-db"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "EVIDENCE_BUCKET"
+bucket_name = "erms-local-evidence"
+
+# Evidence verification queue (local). Production queue is listed under [env.production]
+# but must not be created/activated without approval.
+[[queues.producers]]
+binding = "EVIDENCE_VERIFY_QUEUE"
+queue = "erms-local-evidence-verify"
+
+[[queues.consumers]]
+queue = "erms-local-evidence-verify"
+max_batch_size = 10
+max_retries = 5
+max_concurrency = 10
+
+# Evidence cleanup cron — NOT activated. Uncomment only with explicit approval.
+# [triggers]
+# crons = ["15 * * * *"]
+
+# ---------------------------------------------------------------------------
+# Production — prepared only. Do not deploy or migrate remote without approval.
+# Account: hassankabeer8935@gmail.com (47716e9c26df83f7d7669ff79d09608e)
+# ---------------------------------------------------------------------------
+[env.production]
+name = "erms-api-production"
+
+[env.production.vars]
+ENVIRONMENT = "production"
+# Include workers.dev API origin clients + local tooling until custom domains are attached.
+# Add production Super Admin / Public Results HTTPS origins here when frontends are deployed.
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001,https://erms-api-production.hassankabeer8935.workers.dev"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "erms-production-db"
+database_id = "436b75dc-2a3e-4c8b-9bee-a7b7e53c7453"
+migrations_dir = "migrations"
+
+[[env.production.r2_buckets]]
+binding = "EVIDENCE_BUCKET"
+bucket_name = "erms-production-evidence"
+
+# Queue created in account (2026-12-06). Worker deploy / consumer attach still requires approval.
+[[env.production.queues.producers]]
+binding = "EVIDENCE_VERIFY_QUEUE"
+queue = "erms-production-evidence-verify"
+
+[[env.production.queues.consumers]]
+queue = "erms-production-evidence-verify"
+max_batch_size = 10
+max_retries = 5
+max_concurrency = 25

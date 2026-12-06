@@ -1,0 +1,571 @@
+{
+  "ok": true,
+  "issues": [],
+  "provenance": {
+    "source_repo": "saidiadegoke/nigeria-inec-geo",
+    "upstream": "https://cvr.inecnigeria.org/pu",
+    "scraped_at": "2026-08-10T05:40:24.108Z",
+    "inec_published_counts": {
+      "states": 37,
+      "lgas": 774,
+      "wards": 8809,
+      "polling_units": 176846
+    },
+    "local_source_counts": {
+      "states": 37,
+      "lgas": 774,
+      "wards": 8809,
+      "polling_units": 176846
+    },
+    "removed_duplicates_in_source": [
+      {
+        "key": "07/07/09",
+        "name": "MBAIKYAAN",
+        "state": "BENUE",
+        "lga": "GWER EAST",
+        "kept_portal_id": "1462",
+        "removed_portal_id": "8810"
+      }
+    ],
+    "db_path": ".wrangler\\state\\v3\\d1\\miniflare-D1DatabaseObject\\37202af4a48e51a6f9bf1676145f85cdbaaf76a4a51b95f5120b328bf5460e72.sqlite"
+  },
+  "counts": {
+    "expected": {
+      "states": 37,
+      "lgas": 774,
+      "wards": 8809,
+      "polling_units": 176846
+    },
+    "database": {
+      "states": 37,
+      "lgas": 774,
+      "wards": 8809,
+      "polling_units": 176846
+    },
+    "match": true
+  },
+  "states": {
+    "all_36_plus_fct_present": true,
+    "missing": [],
+    "unexpected": [],
+    "name_mismatches": [],
+    "per_state": [
+      {
+        "code": "01",
+        "id": "st-01",
+        "name": "Abia",
+        "expectedName": "Abia",
+        "region_id": "south-east",
+        "present": true,
+        "lgas": 17,
+        "wards": 184,
+        "polling_units": 4062
+      },
+      {
+        "code": "02",
+        "id": "st-02",
+        "name": "Adamawa",
+        "expectedName": "Adamawa",
+        "region_id": "north-east",
+        "present": true,
+        "lgas": 21,
+        "wards": 226,
+        "polling_units": 4104
+      },
+      {
+        "code": "03",
+        "id": "st-03",
+        "name": "Akwa Ibom",
+        "expectedName": "Akwa Ibom",
+        "region_id": "south-south",
+        "present": true,
+        "lgas": 31,
+        "wards": 329,
+        "polling_units": 4353
+      },
+      {
+        "code": "04",
+        "id": "st-04",
+        "name": "Anambra",
+        "expectedName": "Anambra",
+        "region_id": "south-east",
+        "present": true,
+        "lgas": 21,
+        "wards": 326,
+        "polling_units": 5720
+      },
+      {
+        "code": "05",
+        "id": "st-05",
+        "name": "Bauchi",
+        "expectedName": "Bauchi",
+        "region_id": "north-east",
+        "present": true,
+        "lgas": 20,
+        "wards": 212,
+        "polling_units": 5423
+      },
+      {
+        "code": "06",
+        "id": "st-06",
+        "name": "Bayelsa",
+        "expectedName": "Bayelsa",
+        "region_id": "south-south",
+        "present": true,
+        "lgas": 8,
+        "wards": 105,
+        "polling_units": 2244
+      },
+      {
+        "code": "07",
+        "id": "st-07",
+        "name": "Benue",
+        "expectedName": "Benue",
+        "region_id": "north-central",
+        "present": true,
+        "lgas": 23,
+        "wards": 276,
+        "polling_units": 5102
+      },
+      {
+        "code": "08",
+        "id": "st-08",
+        "name": "Borno",
+        "expectedName": "Borno",
+        "region_id": "north-east",
+        "present": true,
+        "lgas": 27,
+        "wards": 312,
+        "polling_units": 5071
+      },
+      {
+        "code": "09",
+        "id": "st-09",
+        "name": "Cross River",
+        "expectedName": "Cross River",
+        "region_id": "south-south",
+        "present": true,
+        "lgas": 18,
+        "wards": 193,
+        "polling_units": 3281
+      },
+      {
+        "code": "10",
+        "id": "st-10",
+        "name": "Delta",
+        "expectedName": "Delta",
+        "region_id": "south-south",
+        "present": true,
+        "lgas": 25,
+        "wards": 270,
+        "polling_units": 5863
+      },
+      {
+        "code": "11",
+        "id": "st-11",
+        "name": "Ebonyi",
+        "expectedName": "Ebonyi",
+        "region_id": "south-east",
+        "present": true,
+        "lgas": 13,
+        "wards": 171,
+        "polling_units": 2946
+      },
+      {
+        "code": "12",
+        "id": "st-12",
+        "name": "Edo",
+        "expectedName": "Edo",
+        "region_id": "south-south",
+        "present": true,
+        "lgas": 18,
+        "wards": 192,
+        "polling_units": 4519
+      },
+      {
+        "code": "13",
+        "id": "st-13",
+        "name": "Ekiti",
+        "expectedName": "Ekiti",
+        "region_id": "south-west",
+        "present": true,
+        "lgas": 16,
+        "wards": 177,
+        "polling_units": 2445
+      },
+      {
+        "code": "14",
+        "id": "st-14",
+        "name": "Enugu",
+        "expectedName": "Enugu",
+        "region_id": "south-east",
+        "present": true,
+        "lgas": 17,
+        "wards": 260,
+        "polling_units": 4145
+      },
+      {
+        "code": "15",
+        "id": "st-15",
+        "name": "Gombe",
+        "expectedName": "Gombe",
+        "region_id": "north-east",
+        "present": true,
+        "lgas": 11,
+        "wards": 114,
+        "polling_units": 2988
+      },
+      {
+        "code": "16",
+        "id": "st-16",
+        "name": "Imo",
+        "expectedName": "Imo",
+        "region_id": "south-east",
+        "present": true,
+        "lgas": 27,
+        "wards": 305,
+        "polling_units": 4758
+      },
+      {
+        "code": "17",
+        "id": "st-17",
+        "name": "Jigawa",
+        "expectedName": "Jigawa",
+        "region_id": "north-west",
+        "present": true,
+        "lgas": 27,
+        "wards": 287,
+        "polling_units": 4522
+      },
+      {
+        "code": "18",
+        "id": "st-18",
+        "name": "Kaduna",
+        "expectedName": "Kaduna",
+        "region_id": "north-west",
+        "present": true,
+        "lgas": 23,
+        "wards": 255,
+        "polling_units": 8012
+      },
+      {
+        "code": "19",
+        "id": "st-19",
+        "name": "Kano",
+        "expectedName": "Kano",
+        "region_id": "north-west",
+        "present": true,
+        "lgas": 44,
+        "wards": 484,
+        "polling_units": 11222
+      },
+      {
+        "code": "20",
+        "id": "st-20",
+        "name": "Katsina",
+        "expectedName": "Katsina",
+        "region_id": "north-west",
+        "present": true,
+        "lgas": 34,
+        "wards": 361,
+        "polling_units": 6652
+      },
+      {
+        "code": "21",
+        "id": "st-21",
+        "name": "Kebbi",
+        "expectedName": "Kebbi",
+        "region_id": "north-west",
+        "present": true,
+        "lgas": 21,
+        "wards": 225,
+        "polling_units": 3743
+      },
+      {
+        "code": "22",
+        "id": "st-22",
+        "name": "Kogi",
+        "expectedName": "Kogi",
+        "region_id": "north-central",
+        "present": true,
+        "lgas": 21,
+        "wards": 239,
+        "polling_units": 3508
+      },
+      {
+        "code": "23",
+        "id": "st-23",
+        "name": "Kwara",
+        "expectedName": "Kwara",
+        "region_id": "north-central",
+        "present": true,
+        "lgas": 16,
+        "wards": 193,
+        "polling_units": 2887
+      },
+      {
+        "code": "24",
+        "id": "st-24",
+        "name": "Lagos",
+        "expectedName": "Lagos",
+        "region_id": "south-west",
+        "present": true,
+        "lgas": 20,
+        "wards": 245,
+        "polling_units": 13325
+      },
+      {
+        "code": "25",
+        "id": "st-25",
+        "name": "Nasarawa",
+        "expectedName": "Nasarawa",
+        "region_id": "north-central",
+        "present": true,
+        "lgas": 13,
+        "wards": 147,
+        "polling_units": 3256
+      },
+      {
+        "code": "26",
+        "id": "st-26",
+        "name": "Niger",
+        "expectedName": "Niger",
+        "region_id": "north-central",
+        "present": true,
+        "lgas": 25,
+        "wards": 274,
+        "polling_units": 4950
+      },
+      {
+        "code": "27",
+        "id": "st-27",
+        "name": "Ogun",
+        "expectedName": "Ogun",
+        "region_id": "south-west",
+        "present": true,
+        "lgas": 20,
+        "wards": 236,
+        "polling_units": 5042
+      },
+      {
+        "code": "28",
+        "id": "st-28",
+        "name": "Ondo",
+        "expectedName": "Ondo",
+        "region_id": "south-west",
+        "present": true,
+        "lgas": 18,
+        "wards": 203,
+        "polling_units": 3933
+      },
+      {
+        "code": "29",
+        "id": "st-29",
+        "name": "Osun",
+        "expectedName": "Osun",
+        "region_id": "south-west",
+        "present": true,
+        "lgas": 30,
+        "wards": 332,
+        "polling_units": 3763
+      },
+      {
+        "code": "30",
+        "id": "st-30",
+        "name": "Oyo",
+        "expectedName": "Oyo",
+        "region_id": "south-west",
+        "present": true,
+        "lgas": 33,
+        "wards": 351,
+        "polling_units": 6390
+      },
+      {
+        "code": "31",
+        "id": "st-31",
+        "name": "Plateau",
+        "expectedName": "Plateau",
+        "region_id": "north-central",
+        "present": true,
+        "lgas": 17,
+        "wards": 207,
+        "polling_units": 4989
+      },
+      {
+        "code": "32",
+        "id": "st-32",
+        "name": "Rivers",
+        "expectedName": "Rivers",
+        "region_id": "south-south",
+        "present": true,
+        "lgas": 23,
+        "wards": 319,
+        "polling_units": 6866
+      },
+      {
+        "code": "33",
+        "id": "st-33",
+        "name": "Sokoto",
+        "expectedName": "Sokoto",
+        "region_id": "north-west",
+        "present": true,
+        "lgas": 23,
+        "wards": 244,
+        "polling_units": 3991
+      },
+      {
+        "code": "34",
+        "id": "st-34",
+        "name": "Taraba",
+        "expectedName": "Taraba",
+        "region_id": "north-east",
+        "present": true,
+        "lgas": 16,
+        "wards": 168,
+        "polling_units": 3597
+      },
+      {
+        "code": "35",
+        "id": "st-35",
+        "name": "Yobe",
+        "expectedName": "Yobe",
+        "region_id": "north-east",
+        "present": true,
+        "lgas": 17,
+        "wards": 178,
+        "polling_units": 2823
+      },
+      {
+        "code": "36",
+        "id": "st-36",
+        "name": "Zamfara",
+        "expectedName": "Zamfara",
+        "region_id": "north-west",
+        "present": true,
+        "lgas": 14,
+        "wards": 147,
+        "polling_units": 3529
+      },
+      {
+        "code": "37",
+        "id": "st-37",
+        "name": "FCT",
+        "expectedName": "FCT",
+        "region_id": "north-central",
+        "present": true,
+        "lgas": 6,
+        "wards": 62,
+        "polling_units": 2822
+      }
+    ]
+  },
+  "parents": {
+    "orphan_lgas": 0,
+    "orphan_wards": 0,
+    "orphan_polling_units": 0,
+    "bad_lga_id_shape": 0,
+    "bad_ward_id_shape": 0,
+    "bad_pu_id_shape": 0,
+    "sample_orphans": {
+      "lgas": [],
+      "wards": [],
+      "pus": []
+    }
+  },
+  "codes": {
+    "duplicate_state_codes": [],
+    "duplicate_state_ids": [],
+    "duplicate_lga_codes_within_state": [],
+    "duplicate_lga_ids": [],
+    "duplicate_ward_codes_within_lga": [],
+    "duplicate_ward_ids": [],
+    "duplicate_pu_codes_within_ward": [],
+    "duplicate_pu_ids": [],
+    "missing_code_counts": {
+      "states": 0,
+      "lgas": 0,
+      "wards": 0,
+      "polling_units": 0
+    }
+  },
+  "names": {
+    "note": "Duplicate names are common and valid when codes differ (e.g. multiple 'Central Primary School'). Scoped duplicates within the same parent are flagged.",
+    "duplicate_state_names": [],
+    "duplicate_lga_names_within_state": [],
+    "duplicate_lga_names_within_state_count": 0,
+    "duplicate_lga_names_global_count": 6,
+    "duplicate_ward_names_within_lga_count": 0,
+    "duplicate_ward_names_within_lga_sample": [],
+    "duplicate_pu_names_within_ward_count": 1738,
+    "duplicate_pu_names_within_ward_sample": [
+      [
+        "ward-25-08-07|op",
+        32
+      ],
+      [
+        "ward-07-16-02|play ground",
+        22
+      ],
+      [
+        "ward-07-16-08|play ground",
+        18
+      ],
+      [
+        "ward-25-08-08|op",
+        18
+      ],
+      [
+        "ward-20-01-03|k/g mai ung",
+        16
+      ],
+      [
+        "ward-07-16-11|open space",
+        15
+      ],
+      [
+        "ward-25-08-04|op",
+        15
+      ],
+      [
+        "ward-25-08-11|op",
+        15
+      ],
+      [
+        "ward-20-24-09|k/gidan maigari",
+        13
+      ],
+      [
+        "ward-01-07-06|village hall",
+        12
+      ],
+      [
+        "ward-06-05-11|opume",
+        12
+      ],
+      [
+        "ward-07-16-03|open space",
+        12
+      ],
+      [
+        "ward-25-10-01|op",
+        12
+      ],
+      [
+        "ward-25-10-04|op",
+        12
+      ],
+      [
+        "ward-01-07-07|village hall",
+        11
+      ]
+    ]
+  },
+  "source_parity": {
+    "source_pu_count": 176846,
+    "db_pu_count": 176846,
+    "only_in_db": [],
+    "only_in_source": [],
+    "only_in_db_count": 0,
+    "only_in_source_count": 0
+  }
+}

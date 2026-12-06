@@ -1,0 +1,16 @@
+# Local only. Copy to .dev.vars. Never commit the real file.
+# Generate a value with: node -e "console.log(crypto.randomUUID()+crypto.randomUUID())"
+SESSION_SECRET=replace-with-at-least-32-random-characters
+
+# R2 S3 API token for short-lived presigned upload/download URLs.
+# Create an R2 API token scoped to the evidence bucket only.
+# Without these, local/test uses R2 binding simulation (bytes still do not use production Worker proxy).
+# R2_ACCOUNT_ID=
+# R2_ACCESS_KEY_ID=
+# R2_SECRET_ACCESS_KEY=
+# R2_BUCKET_NAME=erms-local-evidence
+# Optional local S3 endpoint (wrangler r2):
+# R2_S3_ENDPOINT=http://127.0.0.1:8787
+# Keep Worker authorize/complete on the local R2 binding while still using .dev.vars
+# for direct S3 load-test PUTs (avoids Miniflare/remote bucket mismatch without wrangler login):
+# R2_FORCE_BINDING_SIMULATION=1

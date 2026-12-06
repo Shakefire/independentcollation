@@ -1,0 +1,18 @@
+{
+  "name": "election-results",
+  "private": true,
+  "packageManager": "pnpm@10.26.0",
+  "scripts": {
+    "dev": "pnpm --filter @election/backend dev",
+    "dev:api": "pnpm --filter @election/backend dev",
+    "dev:admin": "pnpm --filter @election/super-admin dev",
+    "dev:web": "pnpm --filter @election/public-web dev",
+    "build": "pnpm --filter @election/backend build",
+    "test": "pnpm -r --if-present test",
+    "test:mobile": "flutter test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint",
+    "db:generate": "pnpm --filter @election/backend db:generate",
+    "db:migrate:local": "pnpm --filter @election/backend db:migrate:local"
+  }
+}

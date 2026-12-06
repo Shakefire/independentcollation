@@ -1,0 +1,115 @@
+import { cookies } from "next/headers";
+import type { AuthSession } from "@election/api-contracts";
+import { ApiClientError, apiBaseUrl, apiFetch } from "./api";
+
+const accessCookie = "erms_access";
+const refreshCookie = "erms_refresh";
+
+function cookieOptions(expiresAt: string) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: new Date(expiresAt),
+  };
+}
+
+async function persistSession(session: AuthSession) {
+  const jar = await cookies();
+  jar.set(accessCookie, session.accessToken, cookieOptions(session.accessExpiresAt));
+  jar.set(refreshCookie, session.refreshToken, cookieOptions(session.refreshExpiresAt));
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  const jar = await cookies();
+  const refreshToken = jar.get(refreshCookie)?.value;
+  if (!refreshToken) return null;
+  try {
+    const session = await apiFetch<AuthSession>("/api/v1/auth/refresh", {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+    });
+    await persistSession(session);
+    return session.accessToken;
+  } catch {
+    jar.delete(accessCookie);
+    jar.delete(refreshCookie);
+    return null;
+  }
+}
+
+export async function serverApiFetch<T>(
+  path: string,
+  init?: RequestInit & { raw?: boolean },
+): Promise<T> {
+  const jar = await cookies();
+  let token = jar.get(accessCookie)?.value;
+  if (!token) {
+    token = (await refreshAccessToken()) ?? undefined;
+  }
+  if (!token) {
+    throw new ApiClientError(401, "UNAUTHORIZED", "Your session has expired. Sign in again.");
+  }
+
+  const execute = async (accessToken: string) => {
+    let response: Response;
+    const headers = new Headers(init?.headers);
+    headers.set("authorization", `Bearer ${accessToken}`);
+    if (init?.body && !headers.has("content-type")) {
+      headers.set("content-type", "application/json");
+    }
+    try {
+      response = await fetch(`${apiBaseUrl()}${path}`, {
+        ...init,
+        headers,
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiClientError(0, "NETWORK", "The API could not be reached.");
+    }
+    return response;
+  };
+
+  let response = await execute(token);
+  if (response.status === 401) {
+    const refreshed = await refreshAccessToken();
+    if (!refreshed) {
+      throw new ApiClientError(401, "UNAUTHORIZED", "Your session has expired. Sign in again.");
+    }
+    response = await execute(refreshed);
+  }
+
+  if (init?.raw) {
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      const error =
+        body && typeof body === "object" && "error" in body
+          ? (body as { error: { code?: string; message?: string } }).error
+          : null;
+      throw new ApiClientError(
+        response.status,
+        error?.code ?? "REQUEST_FAILED",
+        error?.message ?? "The request failed.",
+      );
+    }
+    return response as T;
+  }
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error =
+      body && typeof body === "object" && "error" in body
+        ? (body as { error: { code?: string; message?: string } }).error
+        : null;
+    throw new ApiClientError(
+      response.status,
+      error?.code ?? "REQUEST_FAILED",
+      error?.message ?? "The request failed.",
+    );
+  }
+  if (!body || typeof body !== "object" || !("data" in body)) {
+    throw new ApiClientError(response.status, "INVALID_RESPONSE", "Unexpected API response.");
+  }
+  return (body as { data: T }).data;
+}

@@ -1,0 +1,16 @@
+{
+  "extends": "../packages/typescript-config/base.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/vitest-pool-workers", "vitest/globals", "node"],
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2022"]
+  },
+  "include": [
+    "src",
+    "tests",
+    "scripts",
+    "drizzle.config.ts",
+    "worker-configuration.d.ts",
+    "env.d.ts"
+  ]
+}

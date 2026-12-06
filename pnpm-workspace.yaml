@@ -1,0 +1,7 @@
+packages:
+  - apps/super-admin
+  - apps/public-web
+  - backend
+  - packages/*
+
+ignoredBuiltDependencies: []
