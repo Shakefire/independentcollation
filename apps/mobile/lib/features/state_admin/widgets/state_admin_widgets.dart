@@ -2,57 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/status_indicator.dart';
-import '../data/state_admin_store.dart';
 import '../models/state_admin_models.dart';
-
-class StateBanner extends StatelessWidget {
-  const StateBanner({super.key, this.compact = false});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(compact ? 12 : 16),
-      decoration: BoxDecoration(
-        color: AppColors.primarySoft,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'ASSIGNED STATE',
-            style: TextStyle(
-              fontSize: compact ? 11 : 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: AppColors.primary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            StateAdminStore.assignedStateName,
-            style: TextStyle(
-              fontSize: compact ? 18 : 22,
-              fontWeight: FontWeight.w700,
-              color: AppColors.text,
-            ),
-          ),
-          if (!compact) ...[
-            const SizedBox(height: 4),
-            const Text(
-              'Your access is limited to this state.',
-              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
 
 class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key});

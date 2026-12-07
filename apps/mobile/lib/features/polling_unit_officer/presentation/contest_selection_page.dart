@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/empty_view.dart';
 import '../../state_admin/widgets/state_admin_widgets.dart';
 import '../data/polling_unit_officer_store.dart';
+import '../models/polling_unit_officer_models.dart';
 
 class ContestSelectionPage extends StatefulWidget {
   const ContestSelectionPage({super.key, required this.electionId});
@@ -15,7 +17,7 @@ class ContestSelectionPage extends StatefulWidget {
 }
 
 class _ContestSelectionPageState extends State<ContestSelectionPage> {
-  String? _contest;
+  OfficerContest? _contest;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +29,8 @@ class _ContestSelectionPageState extends State<ContestSelectionPage> {
         body: const Center(child: Text('Election not found.')),
       );
     }
+
+    final contests = election.contestDetails;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -44,65 +48,97 @@ class _ContestSelectionPageState extends State<ContestSelectionPage> {
           const SectionLabel('POLLING UNIT'),
           const SizedBox(height: 6),
           Text(
-            '${PollingUnitOfficerStore.assignedPollingUnitCode} — ${PollingUnitOfficerStore.assignedPollingUnitName}',
+            store.assignedPollingUnitName,
             style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Text(
+            [
+              store.assignedWardName,
+              store.assignedLgaName,
+              store.assignedStateName,
+            ].where((s) => s != '—').join(' · '),
+            style: const TextStyle(color: AppColors.textMuted),
           ),
           const SizedBox(height: 24),
           const SectionLabel('AVAILABLE CONTESTS'),
           const SizedBox(height: 12),
-          ...election.contests.map((contest) {
-            final parties = store.partiesForContest(contest);
-            final selected = _contest == contest;
-            return InkWell(
-              onTap: () => setState(() => _contest = contest),
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: selected ? AppColors.primary : AppColors.border,
-                    width: selected ? 1.5 : 1,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  color: selected ? AppColors.primarySoft : AppColors.background,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      selected
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_off,
-                      color: AppColors.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            contest,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Participating parties: ${parties.length}',
-                            style: const TextStyle(color: AppColors.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+          if (contests.isEmpty)
+            const SizedBox(
+              height: 220,
+              child: EmptyView(
+                title: 'No eligible contests',
+                message:
+                    'No open contest covers your assigned polling unit for this election.',
               ),
-            );
-          }),
+            )
+          else
+            ...contests.map((contest) {
+              final selected = _contest?.id == contest.id;
+              return InkWell(
+                onTap: contest.alreadySubmitted
+                    ? null
+                    : () => setState(() => _contest = contest),
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: selected ? AppColors.primary : AppColors.border,
+                      width: selected ? 1.5 : 1,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    color:
+                        selected ? AppColors.primarySoft : AppColors.background,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        selected
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        color: contest.alreadySubmitted
+                            ? AppColors.textMuted
+                            : AppColors.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              contest.name,
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              contest.alreadySubmitted
+                                  ? 'Already submitted for this polling unit'
+                                  : 'Participating parties: ${contest.parties.length}',
+                              style: TextStyle(
+                                color: contest.alreadySubmitted
+                                    ? AppColors.warning
+                                    : AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
           const SizedBox(height: 20),
           AppButton(
             label: 'Continue',
             onPressed: _contest == null
                 ? null
-                : () => Navigator.of(context).pop(_contest),
+                : () => Navigator.of(context).pop(<String, String>{
+                      'contestId': _contest!.id,
+                      'contestName': _contest!.name,
+                      'electionName': election.name,
+                    }),
           ),
         ],
       ),

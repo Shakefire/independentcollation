@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/status_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/confirmation_dialog.dart';
+import '../../../core/widgets/status_indicator.dart';
+import '../../../shared/models/auth_session.dart';
 import '../data/polling_unit_officer_store.dart';
 import 'assigned_polling_unit_page.dart';
 import 'change_password_page.dart';
@@ -12,12 +15,18 @@ import 'notification_preferences_page.dart';
 import 'personal_information_page.dart';
 
 class OfficerAccountPage extends StatelessWidget {
-  const OfficerAccountPage({super.key, required this.onSignOut});
+  const OfficerAccountPage({
+    super.key,
+    required this.user,
+    required this.onSignOut,
+  });
 
+  final AuthUser user;
   final Future<void> Function() onSignOut;
 
   @override
   Widget build(BuildContext context) {
+    final status = StatusTokens.fromAccountStatus(user.accountStatus);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
@@ -27,19 +36,37 @@ class OfficerAccountPage extends StatelessWidget {
           child: Icon(Icons.person, size: 36, color: AppColors.primary),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Polling Unit Officer',
-          style: TextStyle(color: AppColors.textMuted),
+        Text(
+          user.primaryRoleLabel,
+          style: const TextStyle(color: AppColors.textMuted),
         ),
         const SizedBox(height: 4),
         Text(
-          PollingUnitOfficerStore.officerName,
+          user.fullName,
           style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
         Text(
-          'Officer ID:\n${PollingUnitOfficerStore.officerUserId}',
+          'User ID:\n${user.displayLoginId}',
           style: const TextStyle(color: AppColors.textMuted, height: 1.4),
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: StatusIndicator(
+            label: status.label,
+            tone: switch (status.kind) {
+              AppStatusKind.active ||
+              AppStatusKind.confirmed ||
+              AppStatusKind.published => StatusTone.success,
+              AppStatusKind.suspended ||
+              AppStatusKind.failed ||
+              AppStatusKind.rejected => StatusTone.error,
+              AppStatusKind.pending || AppStatusKind.waitingToSync =>
+                StatusTone.warning,
+              _ => StatusTone.neutral,
+            },
+          ),
         ),
         const SizedBox(height: 24),
         const Text(
@@ -56,19 +83,19 @@ class OfficerAccountPage extends StatelessWidget {
           context,
           icon: Icons.badge_outlined,
           title: 'Personal Information',
-          page: const PersonalInformationPage(),
+          page: PersonalInformationPage(user: user),
         ),
         _tile(
           context,
           icon: Icons.location_on_outlined,
           title: 'Assigned Polling Unit',
-          page: const AssignedPollingUnitPage(),
+          page: AssignedPollingUnitPage(user: user),
         ),
         _tile(
           context,
           icon: Icons.lock_outline,
           title: 'Security and Password',
-          page: const ChangePasswordPage(),
+          page: ChangePasswordPage(user: user),
         ),
         _tile(
           context,
@@ -128,15 +155,11 @@ class OfficerAccountPage extends StatelessWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () async {
         await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
-        if (context.mounted) {
-          // Preferences may have changed.
-        }
       },
     );
   }
 }
 
-/// Kept for toast helper usage from nested account pages.
 void showAccountToast(BuildContext context, String message) {
   showAppToast(context, message: message);
 }

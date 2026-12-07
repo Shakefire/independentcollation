@@ -10,7 +10,7 @@ import { readConfig } from "../../config/environment";
 import { createDb } from "../../db/client";
 import { userExportSecrets, userExports, users } from "../../db/schema";
 import { AppError } from "../../shared/errors";
-import { toCsv, toSpreadsheetMl } from "../../shared/export-files";
+import { buildExportBytes } from "../../shared/export-files";
 import { decryptJson, encryptJson } from "../../shared/secret-box";
 import { recordAuditEvent } from "../audit/service";
 import { hashPassword, verifyPassword } from "../auth/password";
@@ -161,7 +161,7 @@ export async function createUserExport(
       });
     }
 
-    const { bytes, contentType } = buildExportFile(
+    const { bytes, contentType } = await buildExportFile(
       input.format,
       exportRows,
       issuePasswords ? credentials : null,
@@ -258,11 +258,11 @@ async function issueTemporaryPasswords(
   return credentials;
 }
 
-function buildExportFile(
+async function buildExportFile(
   format: "csv" | "xlsx",
   rows: ExportUserRow[],
   credentials: CredentialMap | null,
-): { bytes: Uint8Array; contentType: string } {
+): Promise<{ bytes: Uint8Array; contentType: string }> {
   const headers = [
     "Internal User ID",
     "Generated User/Login ID",
@@ -300,16 +300,8 @@ function buildExportFile(
     return values;
   });
 
-  if (format === "csv") {
-    return {
-      bytes: new TextEncoder().encode(toCsv(headers, table)),
-      contentType: "text/csv; charset=utf-8",
-    };
-  }
-  return {
-    bytes: toSpreadsheetMl("Users", headers, table),
-    contentType: "application/vnd.ms-excel",
-  };
+  const built = await buildExportBytes(format, "Users", headers, table);
+  return { bytes: built.bytes, contentType: built.contentType };
 }
 
 export async function listUserExports(
@@ -441,7 +433,7 @@ export async function downloadUserExport(
       accountStatus: row.account_status_filter as UserExportFilter["accountStatus"],
     };
     const exportRows = await listAllExportUsers(env.DB, filter);
-    const rebuilt = buildExportFile(
+    const rebuilt = await buildExportFile(
       row.format === "csv" ? "csv" : "xlsx",
       exportRows,
       credentials,

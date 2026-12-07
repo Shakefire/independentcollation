@@ -22,6 +22,18 @@ void main() {
     tester,
   ) async {
     await PollingUnitOfficerStore.instance.ensureLoaded();
+    PollingUnitOfficerStore.instance.bindSession(
+      user: const AuthUser(
+        id: 'PUO-BAU-KAT-W04-PU001-0035',
+        fullName: 'Fatima Bello',
+        email: 'officer@example.com',
+        accountStatus: 'active',
+        roles: ['polling_unit_officer'],
+        assignedPollingUnitId: 'pu-001',
+        assignedPollingUnitName: 'Central Primary School',
+      ),
+      api: ApiClient(baseUrl: 'http://localhost'),
+    );
     await tester.binding.setSurfaceSize(const Size(420, 1600));
 
     await tester.pumpWidget(
@@ -47,7 +59,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Central Primary School'), findsWidgets);
-    expect(find.textContaining('Start Result Submission'), findsWidgets);
+    expect(find.textContaining('MY ASSIGNED POLLING UNIT'), findsWidgets);
+    // Without a live eligible-election catalog, the CTA stays hidden.
+    expect(find.textContaining('NO ACTIVE ELECTION'), findsWidgets);
     expect(find.text('Home'), findsWidgets);
     expect(find.text('Submissions'), findsWidgets);
     expect(find.text('Sync'), findsWidgets);
@@ -59,9 +73,22 @@ void main() {
   testWidgets('results entry has no presiding officer field', (tester) async {
     final store = PollingUnitOfficerStore.instance;
     await store.ensureLoaded();
+    store.bindSession(
+      user: const AuthUser(
+        id: 'PUO-BAU-KAT-W04-PU001-0035',
+        fullName: 'Fatima Bello',
+        email: 'officer@example.com',
+        accountStatus: 'active',
+        roles: ['polling_unit_officer'],
+        assignedPollingUnitId: 'pu-001',
+        assignedPollingUnitName: 'Central Primary School',
+      ),
+      api: ApiClient(baseUrl: 'http://localhost'),
+    );
     final draft = await store.startOrResumeDraft(
       electionId: 'el-gen',
       contest: 'Presidential Election',
+      contestId: 'ct-pres',
     );
     await tester.binding.setSurfaceSize(const Size(420, 1800));
 
@@ -85,9 +112,22 @@ void main() {
   ) async {
     final store = PollingUnitOfficerStore.instance;
     await store.ensureLoaded();
+    store.bindSession(
+      user: const AuthUser(
+        id: 'PUO-BAU-KAT-W04-PU001-0035',
+        fullName: 'Fatima Bello',
+        email: 'officer@example.com',
+        accountStatus: 'active',
+        roles: ['polling_unit_officer'],
+        assignedPollingUnitId: 'pu-001',
+        assignedPollingUnitName: 'Central Primary School',
+      ),
+      api: ApiClient(baseUrl: 'http://localhost'),
+    );
     final draft = await store.startOrResumeDraft(
       electionId: 'el-gen',
       contest: 'Presidential Election',
+      contestId: 'ct-pres',
     );
     await tester.binding.setSurfaceSize(const Size(420, 1800));
 
@@ -172,9 +212,22 @@ void main() {
   test('draft persists party totals and submit stays pending without API', () async {
     final store = PollingUnitOfficerStore.instance;
     await store.ensureLoaded();
+    store.bindSession(
+      user: const AuthUser(
+        id: 'PUO-BAU-KAT-W04-PU001-0035',
+        fullName: 'Fatima Bello',
+        email: 'officer@example.com',
+        accountStatus: 'active',
+        roles: ['polling_unit_officer'],
+        assignedPollingUnitId: 'pu-001',
+        assignedPollingUnitName: 'Central Primary School',
+      ),
+      api: ApiClient(baseUrl: 'http://localhost'),
+    );
     final draft = await store.startOrResumeDraft(
       electionId: 'el-gen',
       contest: 'Presidential Election',
+      contestId: 'ct-pres',
     );
     draft.registeredVoters = 500;
     draft.accreditedVoters = 300;
@@ -201,8 +254,7 @@ void main() {
 
     expect(draft.totalValidVotes, 245);
     expect(draft.partyVotes['ptd'], 0);
-    expect(store.availableContestCount, 1);
-    expect(store.submittedContestCount, 0);
+    // Eligible contest catalog comes from the API; offline tests keep local draft counts only.
     expect(store.draftCount, 1);
 
     final result = await store.attemptSubmit(draft);

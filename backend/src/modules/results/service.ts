@@ -719,11 +719,23 @@ export async function getSubmission(
   if (!row) throw new AppError(404, "NOT_FOUND", "Submission not found.");
 
   const isSuper = actor.roles.includes("SUPER_ADMIN");
-  if (!isSuper) {
-    const { pollingUnitId } = assertPuoActor(actor);
-    if (row.submittedByUserId !== actor.id || row.pollingUnitId !== pollingUnitId) {
-      throw new AppError(403, "FORBIDDEN", "You cannot access this submission.");
-    }
+  const isFieldAdmin =
+    actor.roles.includes("STATE_ADMIN") ||
+    actor.roles.includes("LGA_ADMIN") ||
+    actor.roles.includes("WARD_SUPERVISOR");
+
+  if (isSuper) {
+    return toSubmissionDto(database, row);
+  }
+  if (isFieldAdmin) {
+    const { assertPuInActorScope } = await import("../../shared/jurisdiction-scope");
+    await assertPuInActorScope(database, actor, row.pollingUnitId);
+    return toSubmissionDto(database, row);
+  }
+
+  const { pollingUnitId } = assertPuoActor(actor);
+  if (row.submittedByUserId !== actor.id || row.pollingUnitId !== pollingUnitId) {
+    throw new AppError(403, "FORBIDDEN", "You cannot access this submission.");
   }
   return toSubmissionDto(database, row);
 }
@@ -905,7 +917,7 @@ export async function deleteSubmission(
   return toSubmissionDto(database, next[0]!);
 }
 
-/** Super Admin browse across polling units — server-side filters and pagination. */
+/** Administrator browse across polling units — server-side filters, pagination, jurisdiction clamp. */
 export async function listAdminSubmissions(
   database: D1Database,
   actor: AuthUser,
@@ -924,9 +936,13 @@ export async function listAdminSubmissions(
     pageSize: number;
   },
 ): Promise<ResultSubmissionList> {
-  if (!actor.roles.includes("SUPER_ADMIN")) {
-    throw new AppError(403, "FORBIDDEN", "Only Super Admin can list all submissions.");
-  }
+  const { clampGeoFilterToActor } = await import("../../shared/jurisdiction-scope");
+  const scoped = clampGeoFilterToActor(actor, {
+    stateId: query.stateId,
+    lgaId: query.lgaId,
+    wardId: query.wardId,
+    pollingUnitId: query.pollingUnitId,
+  });
 
   const where: string[] = ["1 = 1"];
   const binds: unknown[] = [];
@@ -939,21 +955,21 @@ export async function listAdminSubmissions(
     where.push("rs.contest_id = ?");
     binds.push(query.contestId);
   }
-  if (query.pollingUnitId) {
+  if (scoped.pollingUnitId) {
     where.push("rs.polling_unit_id = ?");
-    binds.push(query.pollingUnitId);
+    binds.push(scoped.pollingUnitId);
   }
-  if (query.wardId) {
+  if (scoped.wardId) {
     where.push("pu.ward_id = ?");
-    binds.push(query.wardId);
+    binds.push(scoped.wardId);
   }
-  if (query.lgaId) {
+  if (scoped.lgaId) {
     where.push("w.lga_id = ?");
-    binds.push(query.lgaId);
+    binds.push(scoped.lgaId);
   }
-  if (query.stateId) {
+  if (scoped.stateId) {
     where.push("l.state_id = ?");
-    binds.push(query.stateId);
+    binds.push(scoped.stateId);
   }
   if (query.status && query.status !== "all") {
     where.push("rs.status = ?");

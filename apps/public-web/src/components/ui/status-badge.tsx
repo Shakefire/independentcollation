@@ -1,20 +1,28 @@
+import { fromRawStatus } from "@/lib/status-tokens";
+
 export function StatusBadge({
   label,
-  tone = "published",
+  tone,
 }: {
   label: string;
   tone?: "published" | "muted" | "warning";
 }) {
-  const classes =
+  const visual = fromRawStatus(label);
+  const className =
     tone === "published"
       ? "bg-pine-soft text-pine"
       : tone === "warning"
         ? "bg-amber-50 text-amber-900"
-        : "bg-stone-100 text-muted";
+        : tone === "muted"
+          ? "bg-stone-100 text-muted"
+          : visual.className;
 
   return (
-    <span className={`inline-flex min-h-8 items-center rounded px-2.5 text-xs font-semibold tracking-wide ${classes}`}>
-      {label}
+    <span
+      className={`inline-flex min-h-8 items-center rounded px-2.5 text-xs font-semibold tracking-wide ${className}`}
+      title={visual.label}
+    >
+      {visual.label}
     </span>
   );
 }

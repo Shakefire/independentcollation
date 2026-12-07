@@ -4,13 +4,12 @@ import '../../core/network/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/models/auth_session.dart';
 import '../admin_shared/admin_notifications_repository.dart';
-import 'data/lga_admin_store.dart';
+import '../admin_shared/live_monitoring_page.dart';
+import '../admin_shared/live_reports_page.dart';
+import '../admin_shared/live_results_page.dart';
 import 'presentation/account_page.dart';
 import 'presentation/dashboard_page.dart';
-import 'presentation/monitoring/monitoring_pages.dart';
 import 'presentation/notifications_page.dart';
-import 'presentation/reports_page.dart';
-import 'presentation/results/results_pages.dart';
 import 'presentation/users/create_user_page.dart';
 import 'presentation/users/user_profile_page.dart';
 import 'presentation/users/users_page.dart';
@@ -35,8 +34,6 @@ class _LgaAdminShellState extends State<LgaAdminShell> {
   int _index = 0;
   int _usersEpoch = 0;
   int _unread = 0;
-  late String _electionId = LgaAdminStore.instance.elections.first.id;
-  late String _contest = LgaAdminStore.instance.elections.first.contests.first;
 
   late final AdminNotificationsRepository _notificationsRepo =
       AdminNotificationsRepository(widget.api);
@@ -76,7 +73,11 @@ class _LgaAdminShellState extends State<LgaAdminShell> {
   Future<void> _openAccount() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => LgaAccountPage(onSignOut: widget.onSignOut),
+        builder: (_) => LgaAccountPage(
+          user: widget.user,
+          api: widget.api,
+          onSignOut: widget.onSignOut,
+        ),
       ),
     );
   }
@@ -84,38 +85,24 @@ class _LgaAdminShellState extends State<LgaAdminShell> {
   Future<void> _openResult(String resultId) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => LgaResultDetailPage(resultId: resultId),
+        builder: (_) => LiveResultDetailPage(
+          api: widget.api,
+          submissionId: resultId,
+          user: widget.user,
+        ),
       ),
     );
   }
 
-  Future<void> _openWard(
-    String wardId, {
-    String? electionId,
-    String? contest,
-  }) async {
-    final resolvedElection = electionId ?? _electionId;
-    final resolvedContest = contest ?? _contest;
-    setState(() {
-      _electionId = resolvedElection;
-      _contest = resolvedContest;
-    });
-    await Navigator.of(context).push(
+  void _pushWardMonitoring(String wardId) {
+    Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => LgaWardMonitoringPage(
-          wardId: wardId,
-          electionId: resolvedElection,
-          contest: resolvedContest,
-          onOpenPu: (puId) {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LgaPollingUnitMonitoringPage(
-                  pollingUnitId: puId,
-                  onOpenResult: _openResult,
-                ),
-              ),
-            );
-          },
+        builder: (_) => LiveMonitoringPage(
+          api: widget.api,
+          user: widget.user,
+          initialWardId: wardId,
+          useScaffold: true,
+          title: 'Ward monitoring',
           onOpenResult: _openResult,
         ),
       ),
@@ -151,11 +138,13 @@ class _LgaAdminShellState extends State<LgaAdminShell> {
   Widget build(BuildContext context) {
     final pages = [
       LgaDashboardPage(
+        user: widget.user,
+        api: widget.api,
         onOpenUsers: () => _go(1),
         onOpenMonitoring: () => _go(2),
         onOpenResults: () => _go(3),
         onOpenReports: () => _go(4),
-        onOpenWard: (wardId) => _openWard(wardId),
+        onOpenWard: _pushWardMonitoring,
       ),
       LgaUsersPage(
         key: ValueKey(_usersEpoch),
@@ -164,19 +153,19 @@ class _LgaAdminShellState extends State<LgaAdminShell> {
         onCreateUser: _openCreateUser,
         onOpenUser: _openUser,
       ),
-      LgaMonitoringPage(
-        electionId: _electionId,
-        contest: _contest,
-        onSelectionChanged: (electionId, contest) {
-          _electionId = electionId;
-          _contest = contest;
-        },
-        onOpenWard: (wardId, electionId, contest) {
-          _openWard(wardId, electionId: electionId, contest: contest);
-        },
+      LiveMonitoringPage(
+        api: widget.api,
+        user: widget.user,
+        onDrillWard: (wardId, {String? lgaId}) =>
+            _pushWardMonitoring(wardId),
+        onOpenResult: _openResult,
       ),
-      LgaResultsPage(onOpenResult: _openResult),
-      const LgaReportsPage(),
+      LiveResultsPage(
+        api: widget.api,
+        user: widget.user,
+        onOpenResult: _openResult,
+      ),
+      LiveReportsPage(api: widget.api, user: widget.user),
     ];
 
     return Scaffold(

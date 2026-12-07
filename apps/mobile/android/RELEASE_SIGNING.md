@@ -1,16 +1,7 @@
 # Android release signing
 
-Release builds use `android/key.properties` and `android/app/erms-release.jks`.
+Release builds are signed with the Independent Collation upload key. They fail if credentials are missing. They do not fall back to the debug keystore.
 
-These files are gitignored. Do not commit them.
+The keystore and passwords live outside this repository. Setup, backup, and the release build command are documented in `docs/ANDROID_RELEASE_SIGNING.md`.
 
-Restore locally before building:
-
-1. Place `erms-release.jks` at `android/app/erms-release.jks`
-2. Create `android/key.properties` with `storePassword`, `keyPassword`, `keyAlias`, `storeFile`
-
-Production API URL is supplied at build time:
-
-```bash
-flutter build apk --release --dart-define=APP_ENV=production --dart-define=API_BASE_URL=https://erms-api-production.hassankabeer8935.workers.dev
-```
+Do not commit `android/key.properties`, `*.jks`, or `*.keystore`.

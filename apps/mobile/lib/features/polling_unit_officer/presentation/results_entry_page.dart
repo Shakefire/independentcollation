@@ -57,6 +57,7 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
     );
     final parties = PollingUnitOfficerStore.instance.partiesForContest(
       draft?.contest ?? '',
+      contestId: draft?.contestId,
     );
     for (final party in parties) {
       final existing = draft?.partyVotes[party.id];
@@ -115,7 +116,7 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
     for (final entry in _partyControllers.entries) {
       final value = _parseNonNegative(
         entry.value.text,
-        'Votes for ${PollingUnitOfficerStore.instance.partiesForContest(draft.contest).where((p) => p.id == entry.key).firstOrNull?.name ?? 'party'}',
+        'Votes for ${PollingUnitOfficerStore.instance.partiesForContest(draft.contest, contestId: draft.contestId).where((p) => p.id == entry.key).firstOrNull?.name ?? 'party'}',
       );
       if (value == null) return false;
       votes[entry.key] = value;
@@ -131,28 +132,53 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
     return true;
   }
 
-  List<String> _warnings(ResultDraft draft) {
-    final warnings = <String>[];
+  /// Hard validation aligned with backend assertVoterStatisticRelationships,
+  /// plus ballot reconciliation that must balance before progression.
+  List<String> _blockingErrors(ResultDraft draft) {
+    final errors = <String>[];
     final registered = draft.registeredVoters;
     final accredited = draft.accreditedVoters;
-    if (registered != null && accredited != null && accredited > registered) {
-      warnings.add('Accredited voters exceed registered voters.');
-    }
     final issued = draft.ballotPapersIssued;
     final unused = draft.unusedBallotPapers;
     final spoilt = draft.spoiltBallotPapers;
-    if (issued != null && unused != null && spoilt != null) {
-      final accounted = unused + spoilt + draft.totalValidVotes + (draft.rejectedBallots ?? 0);
+    final rejected = draft.rejectedBallots;
+
+    if (registered != null && accredited != null && accredited > registered) {
+      errors.add('Accredited voters cannot exceed registered voters.');
+    }
+    if (issued != null && unused != null && unused > issued) {
+      errors.add('Unused ballot papers cannot exceed ballot papers issued.');
+    }
+    if (issued != null && spoilt != null && spoilt > issued) {
+      errors.add('Spoilt ballot papers cannot exceed ballot papers issued.');
+    }
+    if (issued != null && rejected != null && rejected > issued) {
+      errors.add('Rejected ballots cannot exceed ballot papers issued.');
+    }
+    if (registered != null && issued != null && issued > registered) {
+      errors.add('Ballot papers issued cannot exceed registered voters.');
+    }
+    if (accredited != null && draft.totalValidVotes > accredited) {
+      errors.add('Total party votes cannot exceed accredited voters.');
+    }
+    if (issued != null && unused != null && spoilt != null && rejected != null) {
+      final accounted = unused + spoilt + draft.totalValidVotes + rejected;
       if (accounted != issued) {
-        warnings.add(
-          'Ballot reconciliation does not balance with papers issued. Review the figures.',
+        errors.add(
+          'Your ballot figures do not balance. Check ballot papers issued ($issued), '
+          'unused ($unused), spoilt ($spoilt), rejected ($rejected) and party votes '
+          '(${draft.totalValidVotes}). These must add up to the papers issued.',
         );
       }
     }
-    if (accredited != null && draft.totalValidVotes > accredited) {
-      warnings.add('Party votes exceed accredited voters.');
+    if (PollingUnitOfficerStore.instance
+        .partiesForContest(draft.contest, contestId: draft.contestId)
+        .isEmpty) {
+      errors.add(
+        'No participating parties are configured for this contest. Contact an administrator.',
+      );
     }
-    return warnings;
+    return errors;
   }
 
   Future<bool> _saveDraft({
@@ -178,12 +204,35 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
       );
       return false;
     }
+    final blocking = _blockingErrors(draft);
+    if (blocking.isNotEmpty) {
+      setState(() => _error = blocking.first);
+      if (continueToSubmission) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Check your ballot figures'),
+            content: Text(blocking.first),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Review figures'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        showAppToast(context, message: blocking.first, success: false);
+      }
+      return false;
+    }
     setState(() => _saving = true);
     await PollingUnitOfficerStore.instance.saveDraft(draft);
     if (!mounted) return false;
     setState(() {
       _saving = false;
       _dirty = false;
+      _error = null;
     });
     if (continueToSubmission) {
       Navigator.of(context).pop({'action': 'evidence', 'draftId': draft.id});
@@ -237,16 +286,20 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
       );
     }
     final election = store.electionById(draft.electionId);
-    final parties = store.partiesForContest(draft.contest);
+    final parties = store.partiesForContest(
+      draft.contest,
+      contestId: draft.contestId,
+    );
     final total = _partyControllers.values.fold<int>(0, (sum, controller) {
       return sum + (int.tryParse(controller.text.trim()) ?? 0);
     });
 
-    final draftWarnings = _warnings(
+    final draftErrors = _blockingErrors(
       ResultDraft(
         id: draft.id,
         electionId: draft.electionId,
         contest: draft.contest,
+        contestId: draft.contestId,
         pollingUnitId: draft.pollingUnitId,
         updatedAt: draft.updatedAt,
         registeredVoters: int.tryParse(_registered.text.trim()),
@@ -291,39 +344,57 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
           ),
           const SizedBox(height: 16),
-          const SectionLabel('POLLING UNIT INFORMATION'),
-          const SizedBox(height: 8),
-          Text(
-            '${PollingUnitOfficerStore.assignedPollingUnitCode} — ${PollingUnitOfficerStore.assignedPollingUnitName}',
-            style: const TextStyle(fontWeight: FontWeight.w700),
+          _sectionCard(
+            title: 'Election and polling unit',
+            subtitle: 'Authoritative assignment for this submission',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  election?.name ?? draft.electionName ?? draft.electionId,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                Text(draft.contest),
+                const SizedBox(height: 8),
+                Text(
+                  store.assignedPollingUnitName,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  '${store.assignedWardName} · ${store.assignedLgaName} · ${store.assignedStateName}',
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ],
+            ),
           ),
-          Text(
-            '${PollingUnitOfficerStore.assignedWardName} · ${PollingUnitOfficerStore.assignedLgaName} LGA · ${PollingUnitOfficerStore.assignedStateName}',
-            style: const TextStyle(color: AppColors.textMuted),
+          const SizedBox(height: 16),
+          _sectionCard(
+            title: 'Voter information',
+            subtitle: 'Enter registered and accredited voters',
+            child: _twoCol(
+              _numberField('Registered Voters', _registered),
+              _numberField('Accredited Voters', _accredited),
+            ),
           ),
-          const SizedBox(height: 20),
-          const SectionLabel('VOTER AND BALLOT FIGURES'),
-          const SizedBox(height: 6),
-          const Text(
-            'Enter all figures manually.',
-            style: TextStyle(color: AppColors.textMuted),
+          const SizedBox(height: 16),
+          _sectionCard(
+            title: 'Ballot-paper information',
+            subtitle: 'Issued, unused, spoilt and rejected ballots',
+            child: Column(
+              children: [
+                _twoCol(
+                  _numberField('Ballot Papers Issued', _issued),
+                  _numberField('Unused Ballot Papers', _unused),
+                ),
+                const SizedBox(height: 12),
+                _twoCol(
+                  _numberField('Spoilt Ballot Papers', _spoilt),
+                  _numberField('Rejected Ballots', _rejected),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          _twoCol(
-            _numberField('Registered Voters', _registered),
-            _numberField('Accredited Voters', _accredited),
-          ),
-          const SizedBox(height: 12),
-          _twoCol(
-            _numberField('Ballot Papers Issued', _issued),
-            _numberField('Unused Ballot Papers', _unused),
-          ),
-          const SizedBox(height: 12),
-          _twoCol(
-            _numberField('Spoilt Ballot Papers', _spoilt),
-            _numberField('Rejected Ballots', _rejected),
-          ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           const SectionLabel('PARTY RESULTS'),
           const SizedBox(height: 12),
           Container(
@@ -422,19 +493,19 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
                 : 'Draft status: Saved locally when you save.',
             style: const TextStyle(color: AppColors.textMuted),
           ),
-          if (draftWarnings.isNotEmpty) ...[
+          if (draftErrors.isNotEmpty) ...[
             const SizedBox(height: 12),
-            ...draftWarnings.map(
-              (warning) => Padding(
+            ...draftErrors.map(
+              (error) => Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Text(
-                  warning,
-                  style: const TextStyle(color: AppColors.warning, height: 1.35),
+                  error,
+                  style: const TextStyle(color: AppColors.error, height: 1.35),
                 ),
               ),
             ),
           ],
-          if (_error != null) ...[
+          if (_error != null && !draftErrors.contains(_error)) ...[
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(color: AppColors.error)),
           ],
@@ -442,7 +513,7 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
           AppButton(
             label: 'Continue to Result Submission',
             loading: _saving,
-            onPressed: _saving
+            onPressed: _saving || draftErrors.isNotEmpty
                 ? null
                 : () => _saveDraft(continueToSubmission: true),
           ),
@@ -458,6 +529,32 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
         ],
       ),
     ),
+    );
+  }
+
+  Widget _sectionCard({
+    required String title,
+    required String subtitle,
+    required Widget child,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        color: AppColors.background,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text(subtitle, style: const TextStyle(color: AppColors.textMuted)),
+          const SizedBox(height: 12),
+          child,
+        ],
+      ),
     );
   }
 

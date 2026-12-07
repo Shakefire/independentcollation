@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/copy/branding.dart';
+import '../../../core/errors/app_exception.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../../shared/models/auth_session.dart';
+import '../data/polling_unit_officer_store.dart';
 
 class ChangePasswordPage extends StatefulWidget {
-  const ChangePasswordPage({super.key});
+  const ChangePasswordPage({super.key, this.user, this.api});
+
+  final AuthUser? user;
+  final ApiClient? api;
 
   @override
   State<ChangePasswordPage> createState() => _ChangePasswordPageState();
@@ -18,6 +25,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   final _next = TextEditingController();
   final _confirm = TextEditingController();
   bool _obscure = true;
+  bool _saving = false;
   String? _error;
 
   @override
@@ -28,7 +36,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     setState(() => _error = null);
     if (_current.text.isEmpty) {
       setState(() => _error = 'Enter your current password.');
@@ -47,11 +55,31 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       setState(() => _error = PasswordCopy.mustDiffer);
       return;
     }
-    showAppToast(
-      context,
-      message: 'Password change will sync when the account API is available.',
-    );
-    Navigator.pop(context);
+
+    final client = widget.api ?? PollingUnitOfficerStore.instance.api;
+    if (client == null) {
+      setState(() => _error = 'Password API is unavailable in this session.');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await client.changePassword(
+        currentPassword: _current.text,
+        newPassword: _next.text,
+      );
+      if (!mounted) return;
+      showAppToast(context, message: 'Password updated successfully.');
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = error is AppException
+            ? error.message
+            : 'Could not update password. Try again.';
+      });
+    }
   }
 
   @override
@@ -95,11 +123,15 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: const TextStyle(color: AppColors.danger, fontSize: 14),
+              style: const TextStyle(color: AppColors.error, fontSize: 14),
             ),
           ],
           const SizedBox(height: 16),
-          AppButton(label: 'Update password', onPressed: _submit),
+          AppButton(
+            label: 'Update password',
+            loading: _saving,
+            onPressed: _saving ? null : _submit,
+          ),
         ],
       ),
     );

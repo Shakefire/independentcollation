@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
@@ -174,13 +175,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 if (widget.publicPortalUrl != null) ...[
                   const SizedBox(height: 18),
                   TextButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Open the public portal from your browser.',
-                          ),
-                        ),
+                    onPressed: () async {
+                      final uri = Uri.parse(widget.publicPortalUrl!);
+                      await launchUrl(
+                        uri,
+                        mode: LaunchMode.externalApplication,
                       );
                     },
                     child: const Text('PUBLIC PORTAL'),

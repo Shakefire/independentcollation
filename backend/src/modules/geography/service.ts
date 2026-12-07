@@ -3,7 +3,7 @@ import type { AuthUser } from "@election/api-contracts";
 import { createDb } from "../../db/client";
 import { geoLgas, geoPollingUnits, geoStates, geoWards } from "../../db/schema";
 import { AppError } from "../../shared/errors";
-import { bytesToArrayBuffer, toCsv, toSpreadsheetMl } from "../../shared/export-files";
+import { buildExportBytes, bytesToArrayBuffer } from "../../shared/export-files";
 import { recordAuditEvent } from "../audit/service";
 import type {
   createLgaSchema,
@@ -373,19 +373,15 @@ export async function exportGeography(database: D1, query: ExportQuery) {
     rows = items.map((r) => [r.id, r.wardId, r.name, r.code, r.createdAt]);
   }
 
-  const filename = `geography-${query.level}-${Date.now()}.${query.format === "csv" ? "csv" : "xls"}`;
-  if (query.format === "csv") {
-    const body = toCsv(headers, rows);
-    return {
-      filename,
-      contentType: "text/csv; charset=utf-8",
-      body: bytesToArrayBuffer(new TextEncoder().encode(body)),
-    };
-  }
-  const body = toSpreadsheetMl(`geography-${query.level}`, headers, rows);
+  const built = await buildExportBytes(
+    query.format === "xlsx" ? "xlsx" : "csv",
+    `geography-${query.level}`,
+    headers,
+    rows,
+  );
   return {
-    filename,
-    contentType: "application/vnd.ms-excel",
-    body: bytesToArrayBuffer(body),
+    filename: `geography-${query.level}-${Date.now()}.${built.extension}`,
+    contentType: built.contentType,
+    body: bytesToArrayBuffer(built.bytes),
   };
 }

@@ -1,23 +1,44 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/empty_view.dart';
-import '../../../core/widgets/status_indicator.dart';
+import '../../admin_shared/admin_status_chip.dart';
 import '../../state_admin/widgets/state_admin_widgets.dart';
 import '../data/polling_unit_officer_store.dart';
 import '../models/polling_unit_officer_models.dart';
 import 'submission_detail_page.dart';
+
+class _ServerSubmissionListItem {
+  const _ServerSubmissionListItem({
+    required this.id,
+    required this.reference,
+    required this.status,
+    required this.electionName,
+    required this.contestName,
+    required this.submittedAt,
+  });
+
+  final String id;
+  final String reference;
+  final String status;
+  final String electionName;
+  final String contestName;
+  final DateTime? submittedAt;
+}
 
 class MySubmissionsPage extends StatefulWidget {
   const MySubmissionsPage({
     super.key,
     required this.onContinueDraft,
     required this.onEnterResults,
+    this.api,
   });
 
   final Future<void> Function(String draftId) onContinueDraft;
   final VoidCallback onEnterResults;
+  final ApiClient? api;
 
   @override
   State<MySubmissionsPage> createState() => _MySubmissionsPageState();
@@ -25,6 +46,7 @@ class MySubmissionsPage extends StatefulWidget {
 
 class _MySubmissionsPageState extends State<MySubmissionsPage> {
   bool _loading = true;
+  List<_ServerSubmissionListItem> _serverOnly = const [];
   String _filter = 'All';
   String _query = '';
   bool _newestFirst = true;
@@ -37,23 +59,75 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
 
   Future<void> _load() async {
     await PollingUnitOfficerStore.instance.ensureLoaded();
+    await _mergeServerSubmissions();
     if (mounted) setState(() => _loading = false);
   }
 
-  StatusTone _tone(OfficerSubmissionStatus status) => switch (status) {
-    OfficerSubmissionStatus.submitted ||
-    OfficerSubmissionStatus.complete =>
-      StatusTone.success,
-    OfficerSubmissionStatus.resultAcceptedPendingEvidence => StatusTone.neutral,
-    OfficerSubmissionStatus.failed ||
-    OfficerSubmissionStatus.needsAttention ||
-    OfficerSubmissionStatus.blocked ||
-    OfficerSubmissionStatus.pendingSync =>
-      StatusTone.warning,
-    OfficerSubmissionStatus.submitting ||
-    OfficerSubmissionStatus.draft =>
-      StatusTone.neutral,
-  };
+  Future<void> _mergeServerSubmissions() async {
+    final api = widget.api;
+    if (api == null) return;
+    try {
+      final data = await api.listMySubmissions(page: 1, pageSize: 100);
+      final items = data['items'];
+      if (items is! List) return;
+      final store = PollingUnitOfficerStore.instance;
+      final merged = <_ServerSubmissionListItem>[];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final row = Map<String, Object?>.from(raw);
+        final id = row['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        final reference =
+            row['submissionReference']?.toString() ?? row['reference']?.toString() ?? id;
+        final status = row['status']?.toString() ?? '';
+        final statusKey = status.toLowerCase();
+        if (statusKey == 'draft' || statusKey == 'saved') continue;
+        final linkedLocally = store.drafts.any((draft) {
+          if (draft.serverSubmissionId == id) return true;
+          if (draft.submissionReference != null &&
+              draft.submissionReference == reference) {
+            return true;
+          }
+          if (draft.status == OfficerSubmissionStatus.draft) return false;
+          return draft.id == id;
+        });
+        if (linkedLocally) continue;
+        final election = row['election'];
+        final contest = row['contest'];
+        final electionName = election is Map
+            ? election['name']?.toString() ?? ''
+            : row['electionName']?.toString() ?? '';
+        final contestName = contest is Map
+            ? contest['name']?.toString() ?? ''
+            : row['contestName']?.toString() ?? '';
+        final submittedAtRaw = row['submittedAt']?.toString();
+        merged.add(
+          _ServerSubmissionListItem(
+            id: id,
+            reference: reference,
+            status: status,
+            electionName: electionName.isNotEmpty ? electionName : 'Election',
+            contestName: contestName.isNotEmpty ? contestName : 'Contest',
+            submittedAt:
+                submittedAtRaw == null ? null : DateTime.tryParse(submittedAtRaw),
+          ),
+        );
+      }
+      if (mounted) setState(() => _serverOnly = merged);
+    } catch (_) {}
+  }
+
+  OfficerSubmissionStatus? _serverStatusLabel(String raw) {
+    final key = raw.toLowerCase();
+    return switch (key) {
+      'submitted' || 'confirmed' || 'complete' || 'accepted' =>
+        OfficerSubmissionStatus.submitted,
+      'processing' || 'verifying' => OfficerSubmissionStatus.submitting,
+      'failed' || 'error' => OfficerSubmissionStatus.failed,
+      'rejected' || 'blocked' => OfficerSubmissionStatus.blocked,
+      _ => null,
+    };
+  }
 
   List<ResultDraft> _filtered() {
     var items = [...PollingUnitOfficerStore.instance.drafts];
@@ -109,6 +183,7 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
       return const Center(child: CircularProgressIndicator());
     }
     final drafts = _filtered();
+    final serverItems = _filteredServer();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
@@ -157,7 +232,7 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
           ],
         ),
         const SizedBox(height: 8),
-        if (PollingUnitOfficerStore.instance.drafts.isEmpty)
+        if (PollingUnitOfficerStore.instance.drafts.isEmpty && _serverOnly.isEmpty)
           EmptyView(
             title: 'No submissions yet',
             message:
@@ -165,7 +240,7 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
             actionLabel: 'Enter Election Results',
             onAction: widget.onEnterResults,
           )
-        else if (drafts.isEmpty)
+        else if (drafts.isEmpty && serverItems.isEmpty)
           EmptyView(
             title: 'No matching submissions',
             message: 'Try a different search term or clear your filters.',
@@ -175,7 +250,65 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
               _query = '';
             }),
           )
-        else
+        else ...[
+          ...serverItems.map((item) {
+            final mapped = _serverStatusLabel(item.status);
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                border: Border.all(color: AppColors.border),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.electionName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      AdminStatusChip(
+                        rawStatus: item.status,
+                        labelOverride: mapped?.label ?? item.status,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    item.contestName,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    item.reference,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  if (item.submittedAt != null)
+                    Text(
+                      'Submitted ${formatWhen(item.submittedAt!)}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Confirmed on server — open from synced device copy when available.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            );
+          }),
           ...drafts.map((draft) {
             final election = PollingUnitOfficerStore.instance.electionById(
               draft.electionId,
@@ -214,9 +347,9 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
                           ),
                         ),
                       ),
-                      StatusIndicator(
-                        label: draft.status.label,
-                        tone: _tone(draft.status),
+                      AdminStatusChip(
+                        rawStatus: draft.status.rawStatusKey,
+                        labelOverride: draft.status.label,
                       ),
                     ],
                   ),
@@ -226,7 +359,7 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   Text(
-                    '${PollingUnitOfficerStore.assignedPollingUnitCode} — ${PollingUnitOfficerStore.assignedPollingUnitName}',
+                    '${PollingUnitOfficerStore.instance.assignedPollingUnitCode} — ${PollingUnitOfficerStore.instance.assignedPollingUnitName}',
                     style: const TextStyle(color: AppColors.textMuted),
                   ),
                   const SizedBox(height: 4),
@@ -260,7 +393,48 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
               ),
             );
           }),
+        ],
       ],
     );
+  }
+
+  List<_ServerSubmissionListItem> _filteredServer() {
+    var items = [..._serverOnly];
+    items = switch (_filter) {
+      'Drafts' => <_ServerSubmissionListItem>[],
+      'Pending' => <_ServerSubmissionListItem>[],
+      'Submitted' => items
+          .where((item) {
+            final mapped = _serverStatusLabel(item.status);
+            return mapped == OfficerSubmissionStatus.submitted;
+          })
+          .toList(),
+      'Failed' => items
+          .where((item) {
+            final key = item.status.toLowerCase();
+            return key == 'failed' || key == 'blocked' || key == 'rejected';
+          })
+          .toList(),
+      _ => items,
+    };
+    if (_query.trim().isNotEmpty) {
+      final q = _query.trim().toLowerCase();
+      items = items
+          .where(
+            (item) =>
+                item.contestName.toLowerCase().contains(q) ||
+                item.electionName.toLowerCase().contains(q) ||
+                item.reference.toLowerCase().contains(q),
+          )
+          .toList();
+    }
+    items.sort(
+      (a, b) => _newestFirst
+          ? (b.submittedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(a.submittedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+          : (a.submittedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(b.submittedAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
+    );
+    return items;
   }
 }

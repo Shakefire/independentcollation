@@ -24,6 +24,18 @@ extension OfficerSubmissionStatusX on OfficerSubmissionStatus {
     OfficerSubmissionStatus.blocked => 'Submission blocked',
     OfficerSubmissionStatus.needsAttention => 'Needs attention',
   };
+
+  String get rawStatusKey => switch (this) {
+    OfficerSubmissionStatus.draft => 'draft',
+    OfficerSubmissionStatus.pendingSync => 'pending_sync',
+    OfficerSubmissionStatus.submitting => 'syncing',
+    OfficerSubmissionStatus.submitted => 'submitted',
+    OfficerSubmissionStatus.failed => 'failed',
+    OfficerSubmissionStatus.resultAcceptedPendingEvidence => 'processing',
+    OfficerSubmissionStatus.complete => 'confirmed',
+    OfficerSubmissionStatus.blocked => 'rejected',
+    OfficerSubmissionStatus.needsAttention => 'needs_attention',
+  };
 }
 
 class ContestParty {
@@ -31,11 +43,63 @@ class ContestParty {
     required this.id,
     required this.name,
     required this.abbreviation,
+    this.logoUrl,
   });
 
   final String id;
   final String name;
   final String abbreviation;
+  final String? logoUrl;
+
+  factory ContestParty.fromApi(Map<String, Object?> json) {
+    return ContestParty(
+      id: '${json['id'] ?? ''}',
+      name: '${json['name'] ?? ''}',
+      abbreviation: '${json['acronym'] ?? json['abbreviation'] ?? ''}',
+      logoUrl: json['logoUrl'] as String?,
+    );
+  }
+}
+
+class OfficerContest {
+  const OfficerContest({
+    required this.id,
+    required this.electionId,
+    required this.name,
+    required this.parties,
+    this.alreadySubmitted = false,
+    this.existingSubmissionId,
+    this.position,
+  });
+
+  final String id;
+  final String electionId;
+  final String name;
+  final List<ContestParty> parties;
+  final bool alreadySubmitted;
+  final String? existingSubmissionId;
+  final String? position;
+
+  factory OfficerContest.fromApi(Map<String, Object?> json) {
+    final rawParties = json['parties'];
+    final parties = <ContestParty>[];
+    if (rawParties is List) {
+      for (final item in rawParties) {
+        if (item is Map) {
+          parties.add(ContestParty.fromApi(Map<String, Object?>.from(item)));
+        }
+      }
+    }
+    return OfficerContest(
+      id: '${json['id'] ?? ''}',
+      electionId: '${json['electionId'] ?? ''}',
+      name: '${json['name'] ?? ''}',
+      position: json['position'] as String?,
+      alreadySubmitted: json['alreadySubmitted'] == true,
+      existingSubmissionId: json['existingSubmissionId'] as String?,
+      parties: parties,
+    );
+  }
 }
 
 class OfficerElection {
@@ -45,17 +109,35 @@ class OfficerElection {
     required this.dateLabel,
     required this.status,
     required this.contests,
+    this.contestDetails = const [],
+    this.eligibleContestCount = 0,
   });
 
   final String id;
   final String name;
   final String dateLabel;
   final String status;
+  /// Display names (legacy convenience). Prefer [contestDetails].
   final List<String> contests;
+  final List<OfficerContest> contestDetails;
+  final int eligibleContestCount;
 
-  bool get isOpen => status == 'Open';
-  bool get isClosed => status == 'Closed';
-  bool get isAvailable => isOpen;
+  bool get isOpen => status == 'Open' || status.toUpperCase() == 'OPEN';
+  bool get isClosed => status == 'Closed' || status.toUpperCase() == 'CLOSED';
+  bool get isAvailable => isOpen && (contestDetails.isNotEmpty || contests.isNotEmpty);
+
+  factory OfficerElection.fromEligibleApi(Map<String, Object?> json) {
+    final date = '${json['electionDate'] ?? ''}';
+    return OfficerElection(
+      id: '${json['id'] ?? ''}',
+      name: '${json['name'] ?? ''}',
+      dateLabel: date.isEmpty ? '—' : date,
+      status: 'Open',
+      contests: const [],
+      contestDetails: const [],
+      eligibleContestCount: (json['eligibleContestCount'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class EvidenceFile {
@@ -140,6 +222,7 @@ class ResultDraft {
     required this.contest,
     required this.pollingUnitId,
     required this.updatedAt,
+    this.electionName,
     this.contestId,
     this.status = OfficerSubmissionStatus.draft,
     this.registeredVoters,
@@ -164,6 +247,7 @@ class ResultDraft {
 
   final String id;
   String electionId;
+  String? electionName;
   /// Display name of the contest (legacy field).
   String contest;
   /// Server contest UUID — required for Phase 6 submit.
@@ -221,6 +305,7 @@ class ResultDraft {
   Map<String, Object?> toJson() => {
     'id': id,
     'electionId': electionId,
+    if (electionName != null) 'electionName': electionName,
     'contest': contest,
     'contestId': contestId,
     'pollingUnitId': pollingUnitId,
@@ -258,6 +343,7 @@ class ResultDraft {
     return ResultDraft(
       id: json['id'] as String,
       electionId: json['electionId'] as String,
+      electionName: json['electionName'] as String?,
       contest: json['contest'] as String,
       contestId: json['contestId'] as String?,
       pollingUnitId: json['pollingUnitId'] as String,

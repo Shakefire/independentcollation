@@ -302,10 +302,17 @@ describe("user exports", () => {
       env,
     );
     expect(file.status).toBe(200);
-    expect(file.headers.get("content-type")).toContain("excel");
-    const xml = await file.text();
-    expect(xml).toContain("Workbook");
-    expect(xml).not.toContain("pbkdf2");
+    expect(file.headers.get("content-type")).toContain(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // OOXML packages are ZIP archives (local file header signature PK\x03\x04).
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    expect(bytes[2]).toBe(0x03);
+    expect(bytes[3]).toBe(0x04);
+    const asText = new TextDecoder("latin1").decode(bytes);
+    expect(asText).not.toContain("pbkdf2");
   });
 
   it("issues temporary passwords only with explicit confirmation", async () => {

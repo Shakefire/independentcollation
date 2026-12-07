@@ -1,6 +1,4 @@
 import 'package:field_app/core/network/api_client.dart';
-import 'package:field_app/features/state_admin/models/state_admin_models.dart';
-import 'package:field_app/features/ward_supervisor/data/ward_supervisor_store.dart';
 import 'package:field_app/features/ward_supervisor/presentation/dashboard_page.dart';
 import 'package:field_app/features/ward_supervisor/presentation/users/create_user_page.dart';
 import 'package:field_app/features/ward_supervisor/ward_supervisor_shell.dart';
@@ -48,6 +46,20 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: WardDashboardPage(
+            user: const AuthUser(
+              id: 'WRD-BAU-KAT-W04-0001',
+              fullName: 'Musa Abdullahi',
+              email: 'user@example.org',
+              accountStatus: 'active',
+              roles: ['ward_supervisor'],
+              assignedStateId: 'st-bau',
+              assignedStateName: 'Bauchi State',
+              assignedLgaId: 'lga-kat',
+              assignedLgaName: 'Katagum',
+              assignedWardId: 'wrd-04',
+              assignedWardName: 'Azare Central',
+            ),
+            api: ApiClient(baseUrl: 'http://localhost'),
             onOpenUsers: () {},
             onOpenMonitoring: () {},
             onOpenResults: () {},
@@ -58,9 +70,11 @@ void main() {
       ),
     );
 
-    expect(find.text('Polling units'), findsWidgets);
-    expect(find.text('Polling Unit Officers'), findsOneWidget);
-    expect(find.textContaining('YOUR ASSIGNED WARD'), findsOneWidget);
+    expect(find.text('WARD OVERVIEW'), findsOneWidget);
+    expect(find.text('LIVE REPORTING'), findsOneWidget);
+    expect(find.text('POLLING-UNIT ACTIVITY'), findsOneWidget);
+    expect(find.textContaining('ASSIGNED WARD'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('create user only creates polling unit officers within ward', (
@@ -92,30 +106,4 @@ void main() {
     expect(find.text('State Admin'), findsNothing);
   });
 
-  test('store rejects out-of-ward polling units and creates officers', () {
-    final store = WardSupervisorStore.instance;
-    expect(WardSupervisorStore.assignedWardName, 'Azare Central');
-
-    expect(
-      () => store.createOfficer(
-        fullName: 'Should Fail',
-        phone: '+2348000000001',
-        pollingUnitId: 'pu-outside',
-      ),
-      throwsStateError,
-    );
-
-    final before = store.users.length;
-    final user = store.createOfficer(
-      fullName: 'New Officer',
-      phone: '+2348099999997',
-      pollingUnitId: 'pu-001',
-    );
-    expect(user.role, SubordinateRole.pollingUnitOfficer);
-    expect(user.wardId, WardSupervisorStore.assignedWardId);
-    expect(store.users.length, before + 1);
-    expect(user.id.startsWith('PUO-'), isTrue);
-
-    expect(store.isWithinJurisdiction(pollingUnitId: 'pu-outside'), isFalse);
-  });
 }

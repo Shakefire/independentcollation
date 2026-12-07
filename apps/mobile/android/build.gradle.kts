@@ -1,5 +1,8 @@
 allprojects {
     repositories {
+        // Prefer local DNS-bypass Maven proxy when available (see maven-proxy.ps1).
+        maven { url = uri("http://127.0.0.1:8765/google/") }
+        maven { url = uri("http://127.0.0.1:8765/maven2/") }
         google()
         mavenCentral()
     }

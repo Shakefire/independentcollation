@@ -4,12 +4,12 @@ import '../../core/network/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/models/auth_session.dart';
 import '../admin_shared/admin_notifications_repository.dart';
+import '../admin_shared/live_monitoring_page.dart';
+import '../admin_shared/live_reports_page.dart';
+import '../admin_shared/live_results_page.dart';
 import 'presentation/account_page.dart';
 import 'presentation/dashboard_page.dart';
-import 'presentation/monitoring/monitoring_pages.dart';
 import 'presentation/notifications_page.dart';
-import 'presentation/reports_page.dart';
-import 'presentation/results/results_pages.dart';
 import 'presentation/users/create_user_page.dart';
 import 'presentation/users/user_profile_page.dart';
 import 'presentation/users/users_page.dart';
@@ -73,7 +73,11 @@ class _WardSupervisorShellState extends State<WardSupervisorShell> {
   Future<void> _openAccount() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => WardAccountPage(onSignOut: widget.onSignOut),
+        builder: (_) => WardAccountPage(
+          user: widget.user,
+          api: widget.api,
+          onSignOut: widget.onSignOut,
+        ),
       ),
     );
   }
@@ -81,16 +85,24 @@ class _WardSupervisorShellState extends State<WardSupervisorShell> {
   Future<void> _openResult(String resultId) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => WardResultDetailPage(resultId: resultId),
+        builder: (_) => LiveResultDetailPage(
+          api: widget.api,
+          submissionId: resultId,
+          user: widget.user,
+        ),
       ),
     );
   }
 
-  Future<void> _openPu(String puId) async {
-    await Navigator.of(context).push(
+  void _openPuMonitoring(String puId) {
+    Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => WardPollingUnitMonitoringPage(
-          pollingUnitId: puId,
+        builder: (_) => LiveMonitoringPage(
+          api: widget.api,
+          user: widget.user,
+          initialPollingUnitId: puId,
+          useScaffold: true,
+          title: 'Polling unit',
           onOpenResult: _openResult,
         ),
       ),
@@ -128,11 +140,13 @@ class _WardSupervisorShellState extends State<WardSupervisorShell> {
   Widget build(BuildContext context) {
     final pages = [
       WardDashboardPage(
+        user: widget.user,
+        api: widget.api,
         onOpenUsers: () => _go(1),
         onOpenMonitoring: () => _go(2),
         onOpenResults: () => _go(3),
         onOpenReports: () => _go(4),
-        onOpenPu: _openPu,
+        onOpenPu: _openPuMonitoring,
       ),
       WardUsersPage(
         key: ValueKey(_usersEpoch),
@@ -141,9 +155,17 @@ class _WardSupervisorShellState extends State<WardSupervisorShell> {
         onCreateUser: _openCreateUser,
         onOpenUser: _openUser,
       ),
-      WardMonitoringPage(onOpenPu: _openPu),
-      WardResultsPage(onOpenResult: _openResult),
-      const WardReportsPage(),
+      LiveMonitoringPage(
+        api: widget.api,
+        user: widget.user,
+        onOpenResult: _openResult,
+      ),
+      LiveResultsPage(
+        api: widget.api,
+        user: widget.user,
+        onOpenResult: _openResult,
+      ),
+      LiveReportsPage(api: widget.api, user: widget.user),
     ];
 
     return Scaffold(

@@ -81,7 +81,10 @@ resultRoutes.get("/my-submissions", async (c) => {
   return ok(c, await listMySubmissions(c.env.DB, c.get("user"), query));
 });
 
-resultRoutes.get("/admin", requireRoles("SUPER_ADMIN"), async (c) => {
+resultRoutes.get(
+  "/admin",
+  requireRoles("SUPER_ADMIN", "STATE_ADMIN", "LGA_ADMIN", "WARD_SUPERVISOR"),
+  async (c) => {
   const query = parseQuery(listAdminSubmissionsQuerySchema, {
     electionId: c.req.query("electionId") ?? undefined,
     contestId: c.req.query("contestId") ?? undefined,
@@ -97,7 +100,8 @@ resultRoutes.get("/admin", requireRoles("SUPER_ADMIN"), async (c) => {
     pageSize: c.req.query("pageSize") ?? undefined,
   });
   return ok(c, await listAdminSubmissions(c.env.DB, c.get("user"), query));
-});
+  },
+);
 
 resultRoutes.get("/:submissionId/history", requireRoles("SUPER_ADMIN"), async (c) => {
   const { submissionId } = parseOrThrow(submissionIdParamSchema, {

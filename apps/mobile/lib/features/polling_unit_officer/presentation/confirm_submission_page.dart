@@ -44,7 +44,7 @@ class ConfirmSubmissionPage extends StatelessWidget {
           _row('Contest', draft.contest),
           _row(
             'Polling Unit',
-            '${PollingUnitOfficerStore.assignedPollingUnitCode} — ${PollingUnitOfficerStore.assignedPollingUnitName}',
+            '${PollingUnitOfficerStore.instance.assignedPollingUnitCode} — ${PollingUnitOfficerStore.instance.assignedPollingUnitName}',
           ),
           _row(
             'EC8A Image',

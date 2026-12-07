@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
@@ -50,7 +52,25 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
   @override
   void initState() {
     super.initState();
+    PollingUnitOfficerStore.instance.bindSession(
+      user: widget.user,
+      api: widget.api,
+    );
     _refreshUnread();
+    // Best-effort catalog refresh; failures leave empty eligible lists (no fixtures).
+    unawaited(PollingUnitOfficerStore.instance.refreshEligibleCatalog());
+  }
+
+  @override
+  void didUpdateWidget(covariant PollingUnitOfficerShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id || oldWidget.api != widget.api) {
+      PollingUnitOfficerStore.instance.bindSession(
+        user: widget.user,
+        api: widget.api,
+      );
+      unawaited(PollingUnitOfficerStore.instance.refreshEligibleCatalog());
+    }
   }
 
   void _go(int index) => setState(() => _index = index);
@@ -78,22 +98,30 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
   }
 
   Future<void> _startResultsFlow() async {
+    final store = PollingUnitOfficerStore.instance;
+    store.bindSession(user: widget.user, api: widget.api);
+
     final electionId = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const SelectElectionPage()),
     );
     if (electionId == null || !mounted) return;
 
-    final contest = await Navigator.of(context).push<String>(
+    final contestSelection = await Navigator.of(context)
+        .push<Map<String, String>>(
       MaterialPageRoute(
         builder: (_) => ContestSelectionPage(electionId: electionId),
       ),
     );
-    if (contest == null || !mounted) return;
+    if (contestSelection == null || !mounted) return;
+    final contestId = contestSelection['contestId'];
+    final contestName = contestSelection['contestName'];
+    final electionName = contestSelection['electionName'];
+    if (contestId == null || contestName == null) return;
 
-    final store = PollingUnitOfficerStore.instance;
     final confirmed = store.confirmedSubmissionFor(
       electionId: electionId,
-      contest: contest,
+      contest: contestName,
+      contestId: contestId,
     );
     if (confirmed != null) {
       await Navigator.of(context).push(
@@ -107,7 +135,9 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
 
     final draft = await store.startOrResumeDraft(
       electionId: electionId,
-      contest: contest,
+      contest: contestName,
+      contestId: contestId,
+      electionName: electionName,
     );
     if (!mounted) return;
     await _openResultsEntry(draft.id);
@@ -222,6 +252,7 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
       ),
       MySubmissionsPage(
         key: ValueKey('subs-$_refresh'),
+        api: widget.api,
         onContinueDraft: continueDraft,
         onEnterResults: _startResultsFlow,
       ),
@@ -232,6 +263,7 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
       ),
       OfficerAccountPage(
         key: ValueKey('acct-$_refresh'),
+        user: widget.user,
         onSignOut: widget.onSignOut,
       ),
     ];

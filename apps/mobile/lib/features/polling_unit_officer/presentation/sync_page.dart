@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/empty_view.dart';
+import '../../admin_shared/admin_status_chip.dart';
 import '../../state_admin/widgets/state_admin_widgets.dart';
 import '../data/polling_unit_officer_store.dart';
 import '../models/polling_unit_officer_models.dart';
@@ -136,7 +137,8 @@ class _OfficerSyncPageState extends State<OfficerSyncPage> {
             return _itemCard(
               title: election?.name ?? draft.electionId,
               subtitle: draft.contest,
-              status: draft.status.label,
+              rawStatus: draft.status.rawStatusKey,
+              statusLabel: draft.status.label,
               onSync: _syncing
                   ? null
                   : () async {
@@ -169,7 +171,8 @@ class _OfficerSyncPageState extends State<OfficerSyncPage> {
             return _itemCard(
               title: election?.name ?? draft.electionId,
               subtitle: draft.contest,
-              status: draft.status.label,
+              rawStatus: draft.status.rawStatusKey,
+              statusLabel: draft.status.label,
               error: draft.lastError,
               onSync: _syncing
                   ? null
@@ -216,7 +219,8 @@ class _OfficerSyncPageState extends State<OfficerSyncPage> {
   Widget _itemCard({
     required String title,
     required String subtitle,
-    required String status,
+    required String rawStatus,
+    required String statusLabel,
     String? error,
     VoidCallback? onSync,
     required VoidCallback onDetails,
@@ -236,7 +240,15 @@ class _OfficerSyncPageState extends State<OfficerSyncPage> {
           const SizedBox(height: 4),
           Text(subtitle, style: const TextStyle(color: AppColors.textMuted)),
           const SizedBox(height: 6),
-          Text('Status: $status', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Row(
+            children: [
+              const Text('Status: ', style: TextStyle(color: AppColors.textMuted)),
+              AdminStatusChip(
+                rawStatus: rawStatus,
+                labelOverride: statusLabel,
+              ),
+            ],
+          ),
           if (error != null) ...[
             const SizedBox(height: 6),
             Text(error, style: const TextStyle(color: AppColors.textMuted, height: 1.4)),

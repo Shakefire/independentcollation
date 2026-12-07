@@ -59,7 +59,7 @@ class _OfficerDashboardPageState extends State<OfficerDashboardPage> {
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
         Text(
-          greeting,
+          '$greeting, ${store.officerName}',
           style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
@@ -90,17 +90,17 @@ class _OfficerDashboardPageState extends State<OfficerDashboardPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                '${PollingUnitOfficerStore.assignedPollingUnitCode} — ${PollingUnitOfficerStore.assignedPollingUnitName}',
+                '${PollingUnitOfficerStore.instance.assignedPollingUnitCode} — ${PollingUnitOfficerStore.instance.assignedPollingUnitName}',
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               Text(
-                '${PollingUnitOfficerStore.assignedWardName} · ${PollingUnitOfficerStore.assignedLgaName} LGA · ${PollingUnitOfficerStore.assignedStateName}',
+                '${PollingUnitOfficerStore.instance.assignedWardName} · ${PollingUnitOfficerStore.instance.assignedLgaName} LGA · ${PollingUnitOfficerStore.instance.assignedStateName}',
                 style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
               ),
               const SizedBox(height: 8),
               Text(
-                'Officer ID: ${PollingUnitOfficerStore.officerUserId}',
+                'Officer ID: ${PollingUnitOfficerStore.instance.officerUserId}',
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ],

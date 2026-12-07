@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/errors/app_exception.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/sync/checksum.dart';
 import '../../../core/sync/sync_models.dart';
 import '../../../core/sync/sync_service.dart';
 import '../../../core/sync/uuid.dart';
+import '../../../shared/models/auth_session.dart';
 import '../models/polling_unit_officer_models.dart';
+import 'evidence_filename.dart';
 
 /// Local Polling Unit Officer UI state and draft persistence.
 /// Server confirmation comes only from Phase 6/7 APIs via [SyncService] — never fabricated.
@@ -18,68 +21,119 @@ class PollingUnitOfficerStore {
   static final PollingUnitOfficerStore instance = PollingUnitOfficerStore._();
 
   static const String appVersion = '1.0.0';
-  static const String officerName = 'Fatima Bello';
-  static const String officerUserId = 'PUO-BAU-KAT-W04-PU001-0035';
-  static const String officerEmail = 'officer@example.com';
-  static const String officerPhone = '080X XXX 0035';
 
-  /// Application-configured attachment limits (not invented per submission).
-  static const int maxAttachmentBytes = 200 * 1024 * 1024;
-  static const int maxImageBytes = maxAttachmentBytes;
-  static const int maxVideoBytes = maxAttachmentBytes;
-  static const int maxDocumentBytes = maxAttachmentBytes;
-
-  static const String assignedStateId = 'st-bau';
-  static const String assignedStateName = 'Bauchi State';
-  static const String assignedLgaId = 'lga-kat';
-  static const String assignedLgaName = 'Katagum';
-  static const String assignedWardId = 'wrd-04';
-  static const String assignedWardName = 'Ward 04';
-  static const String assignedPollingUnitId = 'pu-001';
-  static const String assignedPollingUnitName = 'Central Primary School';
-  static const String assignedPollingUnitCode = 'PU 001';
+  /// Application-configured attachment limits (aligned with backend evidence policy).
+  static const int maxImageBytes = 8 * 1024 * 1024;
+  static const int maxVideoBytes = 300 * 1024 * 1024;
+  static const int maxDocumentBytes = 10 * 1024 * 1024;
+  static const int maxAttachmentBytes = maxVideoBytes;
 
   static const _prefsKey = 'polling_unit_officer_result_drafts_v1';
   static const _legacyPrefsKey = 'election_officer_result_drafts_v1';
   static const _prefsNotifications = 'polling_unit_officer_notif_prefs_v1';
 
-  final List<OfficerElection> elections = const [
-    OfficerElection(
-      id: 'el-gen',
-      name: 'General Election 2027',
-      dateLabel: '18 Nov 2026',
-      status: 'Open',
-      contests: ['Presidential Election'],
-    ),
-    OfficerElection(
-      id: 'el-gov',
-      name: 'State Governorship Election 2027',
-      dateLabel: '—',
-      status: 'Not Available',
-      contests: ['Governorship Contest'],
-    ),
-  ];
+  AuthUser? _user;
+  ApiClient? _api;
+  String? _catalogError;
+  bool _catalogLoading = false;
 
-  final Map<String, List<ContestParty>> partiesByContest = const {
-    'Presidential Election': [
-      ContestParty(id: 'pta', name: 'Party A', abbreviation: 'PTA'),
-      ContestParty(id: 'ptb', name: 'Party B', abbreviation: 'PTB'),
-      ContestParty(id: 'ptc', name: 'Party C', abbreviation: 'PTC'),
-      ContestParty(id: 'ptd', name: 'Party D', abbreviation: 'PTD'),
-    ],
-    'Governorship Contest': [
-      ContestParty(id: 'pta', name: 'Party A', abbreviation: 'PTA'),
-      ContestParty(id: 'ptb', name: 'Party B', abbreviation: 'PTB'),
-      ContestParty(id: 'ptc', name: 'Party C', abbreviation: 'PTC'),
-      ContestParty(id: 'ptd', name: 'Party D', abbreviation: 'PTD'),
-    ],
-    'Governor': [
-      ContestParty(id: 'pta', name: 'Party A', abbreviation: 'PTA'),
-      ContestParty(id: 'ptb', name: 'Party B', abbreviation: 'PTB'),
-      ContestParty(id: 'ptc', name: 'Party C', abbreviation: 'PTC'),
-      ContestParty(id: 'ptd', name: 'Party D', abbreviation: 'PTD'),
-    ],
-  };
+  /// Authoritative authenticated identity — never a fixture.
+  AuthUser? get user => _user;
+  ApiClient? get api => _api;
+  String get officerName => _user?.fullName ?? '—';
+  String get officerUserId => _user?.displayLoginId ?? '—';
+  String get officerEmail => _user?.email ?? '—';
+  String get assignedStateId => _user?.assignedStateId ?? '';
+  String get assignedStateName => _user?.assignedStateName ?? '—';
+  String get assignedLgaId => _user?.assignedLgaId ?? '';
+  String get assignedLgaName => _user?.assignedLgaName ?? '—';
+  String get assignedWardId => _user?.assignedWardId ?? '';
+  String get assignedWardName => _user?.assignedWardName ?? '—';
+  String get assignedPollingUnitId => _user?.assignedPollingUnitId ?? '';
+  String get assignedPollingUnitName =>
+      _user?.assignedPollingUnitName ?? '—';
+  String get assignedPollingUnitCode => assignedPollingUnitId;
+  String? get catalogError => _catalogError;
+  bool get catalogLoading => _catalogLoading;
+
+  final List<OfficerElection> elections = [];
+  final Map<String, List<ContestParty>> partiesByContestId = {};
+  final Map<String, List<ContestParty>> partiesByContestName = {};
+
+  void bindSession({required AuthUser user, required ApiClient api}) {
+    _user = user;
+    _api = api;
+  }
+
+  void clearSession() {
+    _user = null;
+    elections.clear();
+    partiesByContestId.clear();
+    partiesByContestName.clear();
+    _catalogError = null;
+  }
+
+  Future<void> refreshEligibleCatalog() async {
+    final api = _api;
+    if (api == null) {
+      _catalogError = 'API client is not configured.';
+      return;
+    }
+    _catalogLoading = true;
+    _catalogError = null;
+    try {
+      final items = await api.listEligibleElections();
+      elections
+        ..clear()
+        ..addAll(items.map(OfficerElection.fromEligibleApi));
+      partiesByContestId.clear();
+      partiesByContestName.clear();
+
+      final enriched = <OfficerElection>[];
+      for (final election in List<OfficerElection>.from(elections)) {
+        try {
+          final contests = await api.listEligibleContests(election.id);
+          final details = contests.map(OfficerContest.fromApi).toList();
+          for (final contest in details) {
+            partiesByContestId[contest.id] = contest.parties;
+            partiesByContestName[contest.name] = contest.parties;
+          }
+          enriched.add(
+            OfficerElection(
+              id: election.id,
+              name: election.name,
+              dateLabel: election.dateLabel,
+              status: election.status,
+              contests: details.map((c) => c.name).toList(),
+              contestDetails: details,
+              eligibleContestCount: details.length,
+            ),
+          );
+        } catch (error) {
+          enriched.add(election);
+          _catalogError ??= error is AppException
+              ? error.message
+              : 'Could not load contests for ${election.name}.';
+        }
+      }
+      elections
+        ..clear()
+        ..addAll(enriched);
+      if (elections.isEmpty) {
+        _catalogError =
+            'No open election is available for your assigned polling unit.';
+      }
+    } catch (error) {
+      elections.clear();
+      partiesByContestId.clear();
+      partiesByContestName.clear();
+      _catalogError = error is AppException
+          ? error.message
+          : 'Could not load eligible elections.';
+    } finally {
+      _catalogLoading = false;
+    }
+  }
 
   final List<HelpArticle> helpArticles = const [
     HelpArticle(
@@ -216,8 +270,24 @@ class PollingUnitOfficerStore {
   OfficerElection? electionById(String id) =>
       elections.where((item) => item.id == id).firstOrNull;
 
-  List<ContestParty> partiesForContest(String contest) =>
-      partiesByContest[contest] ?? const [];
+  OfficerContest? contestById(String electionId, String contestId) {
+    final election = electionById(electionId);
+    if (election == null) return null;
+    return election.contestDetails
+        .where((item) => item.id == contestId)
+        .firstOrNull;
+  }
+
+  /// Prefer contest UUID lookup. Name lookup is a fallback for older drafts.
+  List<ContestParty> partiesForContest(String contest, {String? contestId}) {
+    if (contestId != null && partiesByContestId.containsKey(contestId)) {
+      return partiesByContestId[contestId] ?? const [];
+    }
+    if (partiesByContestId.containsKey(contest)) {
+      return partiesByContestId[contest] ?? const [];
+    }
+    return partiesByContestName[contest] ?? const [];
+  }
 
   ResultDraft? draftById(String id) =>
       drafts.where((item) => item.id == id).firstOrNull;
@@ -225,14 +295,18 @@ class PollingUnitOfficerStore {
   ResultDraft? activeDraftFor({
     required String electionId,
     required String contest,
+    String? contestId,
   }) {
     return drafts
         .where(
           (item) =>
               item.electionId == electionId &&
-              item.contest == contest &&
+              (contestId != null
+                  ? item.contestId == contestId
+                  : item.contest == contest) &&
               item.pollingUnitId == assignedPollingUnitId &&
-              item.status != OfficerSubmissionStatus.submitted,
+              item.status != OfficerSubmissionStatus.submitted &&
+              item.status != OfficerSubmissionStatus.complete,
         )
         .firstOrNull;
   }
@@ -240,12 +314,15 @@ class PollingUnitOfficerStore {
   ResultDraft? confirmedSubmissionFor({
     required String electionId,
     required String contest,
+    String? contestId,
   }) {
     return drafts
         .where(
           (item) =>
               item.electionId == electionId &&
-              item.contest == contest &&
+              (contestId != null
+                  ? item.contestId == contestId
+                  : item.contest == contest) &&
               item.pollingUnitId == assignedPollingUnitId &&
               (item.status == OfficerSubmissionStatus.submitted ||
                   item.status ==
@@ -390,24 +467,30 @@ class PollingUnitOfficerStore {
   int unreadNotificationCount() =>
       derivedNotifications().where((item) => !item.read).length;
 
-  /// Fixture contest IDs until eligible-contest API wiring replaces them.
-  static const Map<String, String> fixtureContestIds = {
-    'Presidential Election': '11111111-1111-4111-8111-111111111111',
-    'Governorship Contest': '22222222-2222-4222-8222-222222222222',
-    'Governor': '33333333-3333-4333-8333-333333333333',
-  };
-
-  String? contestIdForName(String contest) => fixtureContestIds[contest];
-
   Future<ResultDraft> startOrResumeDraft({
     required String electionId,
     required String contest,
-    String? contestId,
+    required String contestId,
+    String? electionName,
   }) async {
     await ensureLoaded();
-    final existing = activeDraftFor(electionId: electionId, contest: contest);
+    final puId = assignedPollingUnitId;
+    if (puId.isEmpty) {
+      throw const AppException(
+        code: 'NO_ASSIGNMENT',
+        message:
+            'Your account has no assigned polling unit. Contact an administrator.',
+      );
+    }
+    final existing = activeDraftFor(
+      electionId: electionId,
+      contest: contest,
+      contestId: contestId,
+    );
     if (existing != null) {
-      existing.contestId ??= contestId ?? contestIdForName(contest);
+      existing.contestId = contestId;
+      existing.electionName ??= electionName ?? electionById(electionId)?.name;
+      existing.pollingUnitId = puId;
       await _persist();
       return existing;
     }
@@ -415,9 +498,10 @@ class PollingUnitOfficerStore {
     final draft = ResultDraft(
       id: newUuidV4(),
       electionId: electionId,
+      electionName: electionName ?? electionById(electionId)?.name,
       contest: contest,
-      contestId: contestId ?? contestIdForName(contest),
-      pollingUnitId: assignedPollingUnitId,
+      contestId: contestId,
+      pollingUnitId: puId,
       updatedAt: DateTime.now().toUtc(),
     );
     drafts.insert(0, draft);
@@ -589,11 +673,26 @@ class PollingUnitOfficerStore {
     Future<LocalEvidenceRecord?> fromFile(
       EvidenceFile? file,
       LocalEvidenceCategory category,
+      String categoryToken,
     ) async {
       if (file == null) return null;
       final path = file.localPath;
       final length = file.byteSize ?? await File(path).length();
       final checksum = await sha256FileHex(path);
+      final user = _user;
+      final displayName = user == null
+          ? file.fileName
+          : buildEvidenceFileName(
+              user: user,
+              draft: draft,
+              category: categoryToken,
+              originalFileName: file.fileName,
+              capturedAt: now,
+            );
+      // Keep human-readable label for upload metadata; do not rename the local path/R2 key here.
+      if (file.fileName != displayName) {
+        file.fileName = displayName;
+      }
       return LocalEvidenceRecord(
         localId: file.id,
         localSubmissionId: draft.id,
@@ -605,18 +704,28 @@ class PollingUnitOfficerStore {
         uploadStatus: LocalEvidenceUploadStatus.localOnly,
         createdAt: now,
         updatedAt: now,
-        originalFilename: file.fileName,
+        originalFilename: displayName,
       );
     }
 
-    final ec8a = await fromFile(draft.ec8aImage, LocalEvidenceCategory.ec8aImage);
-    final video =
-        await fromFile(draft.declarationVideo, LocalEvidenceCategory.declarationVideo);
+    final ec8a = await fromFile(
+      draft.ec8aImage,
+      LocalEvidenceCategory.ec8aImage,
+      'EC8A_IMAGE',
+    );
+    final video = await fromFile(
+      draft.declarationVideo,
+      LocalEvidenceCategory.declarationVideo,
+      'DECLARATION_VIDEO',
+    );
     if (ec8a != null) rows.add(ec8a);
     if (video != null) rows.add(video);
     for (final doc in draft.supportingDocuments) {
-      final row =
-          await fromFile(doc, LocalEvidenceCategory.supportingDocument);
+      final row = await fromFile(
+        doc,
+        LocalEvidenceCategory.supportingDocument,
+        'SUPPORTING_DOCUMENT',
+      );
       if (row != null) rows.add(row);
     }
     return rows;

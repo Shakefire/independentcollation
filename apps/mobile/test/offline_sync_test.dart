@@ -388,7 +388,6 @@ void main() {
         baseUrl: 'http://localhost',
         client: MockClient((request) async {
           fail('No network calls should occur offline: ${request.url}');
-          return http.Response('', 500);
         }),
         tokenProvider: () async => 'access',
       );

@@ -9,6 +9,7 @@ import 'features/auth/auth_repository.dart';
 import 'features/auth/presentation/login_screen.dart';
 import 'features/auth/presentation/splash_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/polling_unit_officer/data/polling_unit_officer_store.dart';
 import 'shared/models/auth_session.dart';
 
 class FieldApp extends StatefulWidget {
@@ -32,6 +33,7 @@ class FieldApp extends StatefulWidget {
 class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
   bool _showSplash = true;
   AuthUser? _user;
+  bool _restoring = true;
 
   @override
   void initState() {
@@ -50,22 +52,66 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       SyncService.instance.triggerSync();
+      _refreshProfileQuietly();
     }
   }
 
   Future<void> _restoreSession() async {
     final session = await widget.sessions.read();
     if (!mounted) return;
-    setState(() => _user = session?.user);
+    if (session == null) {
+      setState(() {
+        _user = null;
+        _restoring = false;
+      });
+      return;
+    }
+
+    // Prefer cached identity immediately, then refresh from /auth/me.
+    setState(() {
+      _user = session.user;
+      _restoring = false;
+    });
+    _bindOfficerStore(session.user);
+    await _refreshProfile(session);
+  }
+
+  Future<void> _refreshProfileQuietly() async {
+    final session = await widget.sessions.read();
+    if (session == null || !mounted) return;
+    await _refreshProfile(session);
+  }
+
+  Future<void> _refreshProfile(AuthSession session) async {
+    try {
+      final fresh = await widget.api.currentUser(session.accessToken);
+      final updated = session.copyWith(user: fresh);
+      await widget.sessions.save(updated);
+      if (!mounted) return;
+      setState(() => _user = fresh);
+      _bindOfficerStore(fresh);
+    } catch (_) {
+      // Keep cached identity if /me fails; do not invent a fallback profile.
+    }
+  }
+
+  void _bindOfficerStore(AuthUser user) {
+    if (!user.isPollingUnitOfficer) return;
+    PollingUnitOfficerStore.instance.bindSession(user: user, api: widget.api);
   }
 
   Future<void> _afterLogin() async {
     final session = await widget.sessions.read();
-    if (!mounted) return;
-    setState(() => _user = session?.user);
+    if (!mounted || session == null) return;
+    setState(() => _user = session.user);
+    _bindOfficerStore(session.user);
+    await _refreshProfile(session);
   }
 
   Future<void> _signOut() async {
+    // Clear in-memory authenticated state immediately so UI cannot keep navigating.
+    setState(() => _user = null);
+    PollingUnitOfficerStore.instance.clearSession();
     await widget.auth.logout();
     if (!mounted) return;
     setState(() => _user = null);
@@ -81,15 +127,23 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
           ? SplashScreen(
               onReady: () => setState(() => _showSplash = false),
             )
-          : _user == null
-              ? LoginScreen(
-                  auth: widget.auth,
-                  onSignedIn: () {
-                    _afterLogin();
-                  },
-                  publicPortalUrl: 'public',
+          : _restoring
+              ? const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
                 )
-              : HomeScreen(user: _user!, onSignOut: _signOut, api: widget.api),
+              : _user == null
+                  ? LoginScreen(
+                      auth: widget.auth,
+                      onSignedIn: () {
+                        _afterLogin();
+                      },
+                      publicPortalUrl: widget.config.publicPortalUrl,
+                    )
+                  : HomeScreen(
+                      user: _user!,
+                      onSignOut: _signOut,
+                      api: widget.api,
+                    ),
     );
   }
 }

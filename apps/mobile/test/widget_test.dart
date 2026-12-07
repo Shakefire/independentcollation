@@ -1,4 +1,7 @@
 import 'package:field_app/core/config/app_config.dart';
+import 'package:field_app/core/copy/branding.dart';
+import 'package:field_app/core/theme/app_colors.dart';
+import 'package:field_app/features/polling_unit_officer/presentation/change_password_page.dart';
 import 'package:field_app/core/network/api_client.dart';
 import 'package:field_app/core/storage/session_repository.dart';
 import 'package:field_app/core/widgets/app_text_field.dart';
@@ -19,9 +22,19 @@ void main() {
         home: SplashScreen(onReady: () {}),
       ),
     );
-    expect(find.text('Independent Collation'), findsOneWidget);
+    expect(Branding.productName, 'Independent Collation');
+    expect(find.text(Branding.productName), findsOneWidget);
     expect(find.text('Loading...'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 900));
+  });
+
+  testWidgets('change password validation uses the error color', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ChangePasswordPage()));
+    await tester.tap(find.text('Update password'));
+    await tester.pump();
+
+    final error = tester.widget<Text>(find.text('Enter your current password.'));
+    expect(error.style?.color, AppColors.error);
   });
 
   testWidgets('login renders and validates required fields', (tester) async {
@@ -126,7 +139,11 @@ void main() {
 
   testWidgets('config smoke', (tester) async {
     expect(
-      const AppConfig(environment: 'test', apiBaseUrl: 'http://localhost:8787').apiBaseUrl,
+      const AppConfig(
+        environment: 'test',
+        apiBaseUrl: 'http://localhost:8787',
+        publicPortalUrl: 'https://erms-public-web.vercel.app',
+      ).apiBaseUrl,
       'http://localhost:8787',
     );
   });

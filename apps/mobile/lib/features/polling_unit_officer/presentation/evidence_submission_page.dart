@@ -8,8 +8,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../state_admin/widgets/state_admin_widgets.dart';
-import '../data/polling_unit_officer_store.dart';
+import '../data/evidence_filename.dart';
 import '../data/evidence_picker.dart';
+import '../data/polling_unit_officer_store.dart';
 import '../models/polling_unit_officer_models.dart';
 import 'declaration_video_page.dart';
 import 'ec8a_capture_page.dart';
@@ -116,12 +117,25 @@ class _EvidenceSubmissionPageState extends State<EvidenceSubmissionPage> {
     }
   }
 
+  EvidenceFile _named(EvidenceFile file, String category) {
+    final draft = _draft;
+    final user = PollingUnitOfficerStore.instance.user;
+    if (draft == null || user == null) return file;
+    file.fileName = buildEvidenceFileName(
+      user: user,
+      draft: draft,
+      category: category,
+      originalFileName: file.fileName,
+    );
+    return file;
+  }
+
   Future<void> _openEc8aCapture() async {
     final file = await Navigator.of(context).push<EvidenceFile>(
       MaterialPageRoute(builder: (_) => const Ec8aCapturePage()),
     );
     if (file == null || _draft == null) return;
-    _draft!.ec8aImage = file;
+    _draft!.ec8aImage = _named(file, 'EC8A_IMAGE');
     await _persist();
   }
 
@@ -133,7 +147,7 @@ class _EvidenceSubmissionPageState extends State<EvidenceSubmissionPage> {
         MaterialPageRoute(builder: (_) => Ec8aImagePreviewPage(file: file)),
       );
       if (accepted == null || !mounted) return;
-      _draft!.ec8aImage = accepted;
+      _draft!.ec8aImage = _named(accepted, 'EC8A_IMAGE');
       await _persist();
     });
   }
@@ -146,7 +160,7 @@ class _EvidenceSubmissionPageState extends State<EvidenceSubmissionPage> {
       ),
     );
     if (file == null || _draft == null) return;
-    _draft!.declarationVideo = file;
+    _draft!.declarationVideo = _named(file, 'DECLARATION_VIDEO');
     await _persist();
     await _initVideo();
   }
@@ -162,7 +176,7 @@ class _EvidenceSubmissionPageState extends State<EvidenceSubmissionPage> {
     if (docs == null || _draft == null) return;
     _draft!.supportingDocuments
       ..clear()
-      ..addAll(docs);
+      ..addAll(docs.map((d) => _named(d, 'SUPPORTING_DOCUMENT')));
     await _persist();
   }
 
@@ -199,7 +213,7 @@ class _EvidenceSubmissionPageState extends State<EvidenceSubmissionPage> {
             style: const TextStyle(color: AppColors.textMuted),
           ),
           Text(
-            'Polling Unit: ${PollingUnitOfficerStore.assignedPollingUnitName}',
+            'Polling Unit: ${PollingUnitOfficerStore.instance.assignedPollingUnitName}',
             style: const TextStyle(color: AppColors.textMuted),
           ),
           const SizedBox(height: 20),

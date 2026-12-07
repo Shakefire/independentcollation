@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/app_toast.dart';
+import '../../../shared/models/auth_session.dart';
 import '../../state_admin/widgets/state_admin_widgets.dart';
-import '../data/polling_unit_officer_store.dart';
 
 class PersonalInformationPage extends StatelessWidget {
-  const PersonalInformationPage({super.key});
+  const PersonalInformationPage({super.key, required this.user});
+
+  final AuthUser user;
 
   @override
   Widget build(BuildContext context) {
@@ -16,25 +17,16 @@ class PersonalInformationPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
-          _row('Full name', PollingUnitOfficerStore.officerName),
-          _row('Phone number', PollingUnitOfficerStore.officerPhone),
-          _row('Email address', PollingUnitOfficerStore.officerEmail),
-          _row('Officer ID', PollingUnitOfficerStore.officerUserId),
-          _row('Role', 'Polling Unit Officer'),
+          _row('Full name', user.fullName),
+          _row('Email address', user.email),
+          _row('User ID', user.displayLoginId),
+          _row('Role', user.primaryRoleLabel),
+          _row('Account status', user.accountStatus),
           const SizedBox(height: 20),
           const LockedField(
             label: 'Editable fields',
             value:
                 'Profile edits are controlled by your administrator. Contact them to update personal details.',
-          ),
-          const SizedBox(height: 16),
-          TextButton(
-            onPressed: () => showAppToast(
-              context,
-              message:
-                  'Editable fields will appear here when the account API allows them.',
-            ),
-            child: const Text('Edit Allowed Information'),
           ),
         ],
       ),
@@ -56,7 +48,10 @@ class PersonalInformationPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text(
+            value.isEmpty ? '—' : value,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
         ],
       ),
     );

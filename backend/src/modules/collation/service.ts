@@ -244,3 +244,135 @@ export async function collationOutstanding(
     items: rows.results ?? [],
   };
 }
+
+/**
+ * Child geography reporting breakdown for admin dashboards.
+ * parentLevel=state → LGAs; lga → wards; ward → polling units.
+ */
+export async function collationBreakdown(
+  database: D1Database,
+  query: {
+    electionId: string;
+    contestId: string;
+    parentLevel: "state" | "lga" | "ward";
+    stateId?: string;
+    lgaId?: string;
+    wardId?: string;
+    page: number;
+    pageSize: number;
+  },
+) {
+  await assertElectionContest(database, query.electionId, query.contestId);
+
+  if (query.parentLevel === "state") {
+    if (!query.stateId) {
+      throw new AppError(400, "STATE_REQUIRED", "stateId is required for state breakdown.");
+    }
+    const countRow = await database
+      .prepare(`SELECT COUNT(*) AS total FROM geo_lgas WHERE state_id = ?`)
+      .bind(query.stateId)
+      .first<{ total: number }>();
+    const offset = (query.page - 1) * query.pageSize;
+    const rows = await database
+      .prepare(
+        `SELECT l.id AS id, l.name AS name, l.code AS code,
+                (SELECT COUNT(*) FROM geo_polling_units pu
+                 JOIN geo_wards w ON w.id = pu.ward_id
+                 WHERE w.lga_id = l.id) AS expected,
+                (SELECT COUNT(DISTINCT rs.polling_unit_id) FROM result_submissions rs
+                 JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+                 JOIN geo_wards w ON w.id = pu.ward_id
+                 WHERE w.lga_id = l.id
+                   AND rs.election_id = ? AND rs.contest_id = ?
+                   AND rs.status IN ('SUBMITTED', 'CORRECTED')) AS submitted
+         FROM geo_lgas l
+         WHERE l.state_id = ?
+         ORDER BY l.name COLLATE NOCASE
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(query.electionId, query.contestId, query.stateId, query.pageSize, offset)
+      .all<{ id: string; name: string; code: string; expected: number; submitted: number }>();
+    return mapBreakdown(query, Number(countRow?.total ?? 0), rows.results ?? []);
+  }
+
+  if (query.parentLevel === "lga") {
+    if (!query.lgaId) {
+      throw new AppError(400, "LGA_REQUIRED", "lgaId is required for LGA breakdown.");
+    }
+    const countRow = await database
+      .prepare(`SELECT COUNT(*) AS total FROM geo_wards WHERE lga_id = ?`)
+      .bind(query.lgaId)
+      .first<{ total: number }>();
+    const offset = (query.page - 1) * query.pageSize;
+    const rows = await database
+      .prepare(
+        `SELECT w.id AS id, w.name AS name, w.code AS code,
+                (SELECT COUNT(*) FROM geo_polling_units pu WHERE pu.ward_id = w.id) AS expected,
+                (SELECT COUNT(DISTINCT rs.polling_unit_id) FROM result_submissions rs
+                 JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+                 WHERE pu.ward_id = w.id
+                   AND rs.election_id = ? AND rs.contest_id = ?
+                   AND rs.status IN ('SUBMITTED', 'CORRECTED')) AS submitted
+         FROM geo_wards w
+         WHERE w.lga_id = ?
+         ORDER BY w.name COLLATE NOCASE
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(query.electionId, query.contestId, query.lgaId, query.pageSize, offset)
+      .all<{ id: string; name: string; code: string; expected: number; submitted: number }>();
+    return mapBreakdown(query, Number(countRow?.total ?? 0), rows.results ?? []);
+  }
+
+  // ward → polling units
+  if (!query.wardId) {
+    throw new AppError(400, "WARD_REQUIRED", "wardId is required for ward breakdown.");
+  }
+  const countRow = await database
+    .prepare(`SELECT COUNT(*) AS total FROM geo_polling_units WHERE ward_id = ?`)
+    .bind(query.wardId)
+    .first<{ total: number }>();
+  const offset = (query.page - 1) * query.pageSize;
+  const rows = await database
+    .prepare(
+      `SELECT pu.id AS id, pu.name AS name, pu.code AS code,
+              1 AS expected,
+              (SELECT COUNT(*) FROM result_submissions rs
+               WHERE rs.polling_unit_id = pu.id
+                 AND rs.election_id = ? AND rs.contest_id = ?
+                 AND rs.status IN ('SUBMITTED', 'CORRECTED')) AS submitted
+       FROM geo_polling_units pu
+       WHERE pu.ward_id = ?
+       ORDER BY pu.code COLLATE NOCASE, pu.name COLLATE NOCASE
+       LIMIT ? OFFSET ?`,
+    )
+    .bind(query.electionId, query.contestId, query.wardId, query.pageSize, offset)
+    .all<{ id: string; name: string; code: string; expected: number; submitted: number }>();
+  return mapBreakdown(query, Number(countRow?.total ?? 0), rows.results ?? []);
+}
+
+function mapBreakdown(
+  query: { page: number; pageSize: number; parentLevel: string },
+  total: number,
+  rows: Array<{ id: string; name: string; code: string; expected: number; submitted: number }>,
+) {
+  return {
+    parentLevel: query.parentLevel,
+    total,
+    page: query.page,
+    pageSize: query.pageSize,
+    items: rows.map((row) => {
+      const expected = Number(row.expected ?? 0);
+      const submitted = Math.min(Number(row.submitted ?? 0), expected || Number(row.submitted ?? 0));
+      const outstanding = Math.max(0, expected - submitted);
+      return {
+        id: row.id,
+        name: row.name,
+        code: row.code,
+        expectedPollingUnits: expected,
+        submittedPollingUnits: submitted,
+        outstandingPollingUnits: outstanding,
+        coveragePercent: expected > 0 ? Math.round((submitted / expected) * 1000) / 10 : 0,
+      };
+    }),
+  };
+}

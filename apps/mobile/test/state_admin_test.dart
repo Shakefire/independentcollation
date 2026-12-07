@@ -40,19 +40,31 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: DashboardPage(
+            user: const AuthUser(
+              id: 'STA-BAU-0001',
+              fullName: 'Hassan Abdullahi',
+              email: 'admin@example.com',
+              accountStatus: 'active',
+              roles: ['state_admin'],
+              assignedStateId: 'st-bau',
+              assignedStateName: 'Bauchi State',
+            ),
+            api: ApiClient(baseUrl: 'http://localhost'),
             onOpenUsers: () {},
             onOpenMonitoring: () {},
             onOpenResults: () {},
             onOpenReports: () {},
-            onOpenLga: (_) {},
+            onOpenLgaScope: (_) {},
           ),
         ),
       ),
     );
 
-    expect(find.text('LGAs'), findsOneWidget);
-    expect(find.text('Election Monitoring'), findsNothing);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    // Live dashboard loads metrics asynchronously; show banner immediately.
     expect(find.textContaining('ASSIGNED STATE'), findsOneWidget);
+    expect(find.textContaining('State Administration'), findsOneWidget);
   });
 
   testWidgets('create user only offers subordinate roles', (tester) async {

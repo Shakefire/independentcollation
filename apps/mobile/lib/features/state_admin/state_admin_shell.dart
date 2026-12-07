@@ -4,12 +4,12 @@ import '../../core/network/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/models/auth_session.dart';
 import '../admin_shared/admin_notifications_repository.dart';
+import '../admin_shared/live_monitoring_page.dart';
+import '../admin_shared/live_reports_page.dart';
+import '../admin_shared/live_results_page.dart';
 import 'presentation/account_page.dart';
 import 'presentation/dashboard_page.dart';
-import 'presentation/monitoring/monitoring_pages.dart';
 import 'presentation/notifications_page.dart';
-import 'presentation/reports_page.dart';
-import 'presentation/results/results_pages.dart';
 import 'presentation/users/create_user_page.dart';
 import 'presentation/users/user_profile_page.dart';
 import 'presentation/users/users_page.dart';
@@ -72,35 +72,36 @@ class _StateAdminShellState extends State<StateAdminShell> {
   Future<void> _openAccount() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => AccountPage(onSignOut: widget.onSignOut),
+        builder: (_) => AccountPage(
+          user: widget.user,
+          api: widget.api,
+          onSignOut: widget.onSignOut,
+        ),
       ),
     );
   }
 
-  Future<void> _openLga(String lgaId) async {
-    await Navigator.of(context).push(
+  void _pushMonitoring({
+    String? lgaId,
+    String? wardId,
+    String? title,
+  }) {
+    final scopeLgaId = lgaId;
+    Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => LgaMonitoringPage(
-          lgaId: lgaId,
-          onOpenWard: (wardId) {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => WardMonitoringPage(
-                  wardId: wardId,
-                  onOpenPu: (puId) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => PollingUnitMonitoringPage(
-                          pollingUnitId: puId,
-                          onOpenResult: _openResult,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            );
-          },
+        builder: (_) => LiveMonitoringPage(
+          api: widget.api,
+          user: widget.user,
+          initialLgaId: lgaId,
+          initialWardId: wardId,
+          useScaffold: true,
+          title: title,
+          onDrillLga: (id) => _pushMonitoring(lgaId: id, title: 'LGA monitoring'),
+          onDrillWard: (id, {String? lgaId}) => _pushMonitoring(
+            lgaId: lgaId ?? scopeLgaId,
+            wardId: id,
+            title: 'Ward monitoring',
+          ),
           onOpenResult: _openResult,
         ),
       ),
@@ -110,7 +111,11 @@ class _StateAdminShellState extends State<StateAdminShell> {
   Future<void> _openResult(String resultId) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ResultDetailPage(resultId: resultId),
+        builder: (_) => LiveResultDetailPage(
+          api: widget.api,
+          submissionId: resultId,
+          user: widget.user,
+        ),
       ),
     );
   }
@@ -143,11 +148,14 @@ class _StateAdminShellState extends State<StateAdminShell> {
   Widget build(BuildContext context) {
     final pages = [
       DashboardPage(
+        user: widget.user,
+        api: widget.api,
         onOpenUsers: () => _go(1),
         onOpenMonitoring: () => _go(2),
         onOpenResults: () => _go(3),
         onOpenReports: () => _go(4),
-        onOpenLga: _openLga,
+        onOpenLgaScope: (lgaId) =>
+            _pushMonitoring(lgaId: lgaId, title: 'LGA monitoring'),
       ),
       UsersPage(
         key: ValueKey(_usersEpoch),
@@ -156,9 +164,25 @@ class _StateAdminShellState extends State<StateAdminShell> {
         onCreateUser: _openCreateUser,
         onOpenUser: _openUser,
       ),
-      MonitoringPage(onOpenLga: _openLga),
-      ResultsPage(onOpenResult: _openResult),
-      const ReportsPage(),
+      LiveMonitoringPage(
+        api: widget.api,
+        user: widget.user,
+        onDrillLga: (lgaId) =>
+            _pushMonitoring(lgaId: lgaId, title: 'LGA monitoring'),
+        onDrillWard: (wardId, {lgaId}) => _pushMonitoring(
+          lgaId: lgaId,
+          wardId: wardId,
+          title: 'Ward monitoring',
+        ),
+        onOpenResult: _openResult,
+      ),
+      LiveResultsPage(
+        api: widget.api,
+        user: widget.user,
+        allowLgaFilter: true,
+        onOpenResult: _openResult,
+      ),
+      LiveReportsPage(api: widget.api, user: widget.user),
     ];
 
     return Scaffold(

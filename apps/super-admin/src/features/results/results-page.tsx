@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ElectionList, ResultSubmissionList } from "@election/api-contracts";
 import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
@@ -16,6 +17,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { SelectField } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { adminApi, adminErrorMessage } from "@/lib/admin-api";
+import { downloadBackendFile } from "@/lib/download-backend-file";
 import { formatDateTime } from "@/lib/format";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useGeoCascade } from "@/lib/use-geo-cascade";
@@ -40,6 +42,32 @@ export function ResultsPage() {
   const [data, setData] = useState<ResultSubmissionList | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  async function exportResults(format: "csv" | "xlsx" | "pdf") {
+    if (!electionId) {
+      setExportError("Select an election before exporting.");
+      return;
+    }
+    setExporting(format);
+    setExportError(null);
+    try {
+      const params = new URLSearchParams({
+        electionId,
+        format,
+        ...(contestId ? { contestId } : {}),
+        ...(stateId ? { stateId } : {}),
+        ...(lgaId ? { lgaId } : {}),
+        ...(wardId ? { wardId } : {}),
+      });
+      await downloadBackendFile(`exports/results?${params.toString()}`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Export failed.");
+    } finally {
+      setExporting(null);
+    }
+  }
 
   const geo = useGeoCascade({ stateId, lgaId, wardId });
 
@@ -121,7 +149,36 @@ export function ResultsPage() {
       <PageHeader
         title="Results"
         description="Browse, inspect and correct result submissions using the submission engine."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!!exporting || !electionId}
+              onClick={() => void exportResults("csv")}
+            >
+              {exporting === "csv" ? "Exporting…" : "CSV"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!!exporting || !electionId}
+              onClick={() => void exportResults("xlsx")}
+            >
+              {exporting === "xlsx" ? "Exporting…" : "XLSX"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!!exporting || !electionId}
+              onClick={() => void exportResults("pdf")}
+            >
+              {exporting === "pdf" ? "Exporting…" : "PDF"}
+            </Button>
+          </div>
+        }
       />
+      {exportError ? <p className="mb-3 text-sm text-danger">{exportError}</p> : null}
 
       <FilterBar>
         <SearchInput

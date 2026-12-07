@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
-import '../data/lga_admin_store.dart';
+import '../../../shared/models/auth_session.dart';
+import '../../admin_shared/admin_breakdown_list.dart';
+import '../../admin_shared/admin_jurisdiction_banner.dart';
+import '../../admin_shared/admin_live_reporting_card.dart';
+import '../../admin_shared/admin_monitoring_repository.dart';
+import '../../admin_shared/admin_user_count.dart';
 import '../widgets/lga_admin_widgets.dart';
 
-class LgaDashboardPage extends StatelessWidget {
+class LgaDashboardPage extends StatefulWidget {
   const LgaDashboardPage({
     super.key,
+    required this.user,
+    required this.api,
     required this.onOpenUsers,
     required this.onOpenMonitoring,
     required this.onOpenResults,
@@ -14,6 +22,8 @@ class LgaDashboardPage extends StatelessWidget {
     required this.onOpenWard,
   });
 
+  final AuthUser user;
+  final ApiClient api;
   final VoidCallback onOpenUsers;
   final VoidCallback onOpenMonitoring;
   final VoidCallback onOpenResults;
@@ -21,9 +31,107 @@ class LgaDashboardPage extends StatelessWidget {
   final ValueChanged<String> onOpenWard;
 
   @override
+  State<LgaDashboardPage> createState() => _LgaDashboardPageState();
+}
+
+class _LgaDashboardPageState extends State<LgaDashboardPage> {
+  late final AdminMonitoringRepository _repo =
+      AdminMonitoringRepository(widget.api);
+
+  bool _loadingOverview = true;
+  bool _loadingBreakdown = true;
+  String? _overviewError;
+  String? _breakdownError;
+  int? _wardCount;
+  int? _puCount;
+  int? _userCount;
+  List<CollationBreakdownItem> _breakdown = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loadingOverview = true;
+      _loadingBreakdown = true;
+      _overviewError = null;
+      _breakdownError = null;
+    });
+    await Future.wait([_loadOverview(), _loadBreakdown()]);
+  }
+
+  Future<void> _loadOverview() async {
+    final lgaId = widget.user.assignedLgaId;
+    if (lgaId == null || lgaId.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _loadingOverview = false;
+        _overviewError = 'No assigned LGA on this account.';
+      });
+      return;
+    }
+    try {
+      final wards = await widget.api.listWards(lgaId: lgaId);
+      var pus = 0;
+      for (final ward in wards) {
+        final wardId = ward['id']?.toString();
+        if (wardId == null || wardId.isEmpty) continue;
+        final puRows = await widget.api.listPollingUnits(wardId: wardId);
+        pus += puRows.length;
+      }
+      final users = await fetchScopedUserTotal(widget.api, widget.user);
+      if (!mounted) return;
+      setState(() {
+        _loadingOverview = false;
+        _wardCount = wards.length;
+        _puCount = pus;
+        _userCount = users;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingOverview = false;
+        _overviewError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _loadBreakdown() async {
+    try {
+      final election = await _repo.resolveOpenElectionContest();
+      if (election == null) {
+        if (!mounted) return;
+        setState(() {
+          _loadingBreakdown = false;
+          _breakdown = const [];
+        });
+        return;
+      }
+      final result = await _repo.breakdown(
+        actor: widget.user,
+        electionId: election.electionId,
+        contestId: election.contestId,
+        parentLevel: 'lga',
+      );
+      if (!mounted) return;
+      setState(() {
+        _loadingBreakdown = false;
+        _breakdown = result.items;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingBreakdown = false;
+        _breakdownError = e.toString();
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final store = LgaAdminStore.instance;
-    final election = store.elections.where((item) => item.status == 'Open').firstOrNull;
     final hour = DateTime.now().hour;
     final greeting = hour < 12
         ? 'Good morning'
@@ -34,158 +142,56 @@ class LgaDashboardPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
-        Text(greeting, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+        Text(
+          greeting,
+          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+        ),
         const SizedBox(height: 4),
-        const Text('LGA Administration', style: TextStyle(fontSize: 15, color: AppColors.textMuted)),
+        const Text(
+          'LGA Administration',
+          style: TextStyle(fontSize: 15, color: AppColors.textMuted),
+        ),
         const SizedBox(height: 16),
-        const LgaJurisdictionBanner(),
+        AdminJurisdictionBanner(user: widget.user),
         const SizedBox(height: 24),
         const SectionLabel('LGA OVERVIEW'),
         const SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: MediaQuery.sizeOf(context).width >= 700 ? 4 : 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.45,
-          children: [
-            MetricTile(label: 'Wards', value: '${store.totalWards}'),
-            MetricTile(label: 'Polling units', value: '${store.totalPollingUnits}'),
-            MetricTile(label: 'Users', value: '${store.totalUsers}'),
-            MetricTile(label: 'Active elections', value: '${store.activeElections}'),
-          ],
-        ),
-        const SizedBox(height: 24),
-        const SectionLabel('ACTIVE ELECTION'),
-        const SizedBox(height: 12),
-        if (election == null)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              border: Border.all(color: AppColors.border),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Text(
-              'No elections are currently open for this LGA.',
-              style: TextStyle(color: AppColors.textMuted),
-            ),
-          )
-        else
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              border: Border.all(color: AppColors.border),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(election.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Text('Date: ${election.dateLabel}', style: const TextStyle(color: AppColors.textMuted)),
-                Text('Status: ${election.status}', style: const TextStyle(color: AppColors.textMuted)),
-                Text(
-                  'Contests: ${election.contests.join(', ')}',
-                  style: const TextStyle(color: AppColors.textMuted),
-                ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 24),
-        const SectionLabel('REPORTING PROGRESS'),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            border: Border.all(color: AppColors.border),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
+        if (_loadingOverview)
+          const Center(child: CircularProgressIndicator())
+        else if (_overviewError != null) ...[
+          Text(_overviewError!, style: const TextStyle(color: AppColors.error)),
+          TextButton(onPressed: _loadOverview, child: const Text('Retry')),
+        ] else
+          GridView.count(
+            crossAxisCount: MediaQuery.sizeOf(context).width >= 700 ? 4 : 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.45,
             children: [
-              ProgressRing(percent: store.reportingPercent),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _pair('Submitted', '${store.submittedCount}'),
-                    const SizedBox(height: 10),
-                    _pair('Outstanding', '${store.outstandingCount}'),
-                    const SizedBox(height: 10),
-                    _pair('Expected', '${store.expectedCount}'),
-                  ],
-                ),
+              MetricTile(label: 'Wards', value: formatMetricCount(_wardCount)),
+              MetricTile(
+                label: 'Polling units',
+                value: formatMetricCount(_puCount),
               ),
+              MetricTile(label: 'Users', value: formatMetricCount(_userCount)),
             ],
           ),
-        ),
+        const SizedBox(height: 24),
+        const SectionLabel('LIVE REPORTING'),
+        const SizedBox(height: 12),
+        AdminLiveReportingCard(api: widget.api, user: widget.user),
         const SizedBox(height: 24),
         const SectionLabel('WARD PERFORMANCE'),
         const SizedBox(height: 12),
-        ...store.wards.map((ward) {
-          final reporting = store.wardReporting[ward.id]!;
-          return InkWell(
-            onTap: () => onOpenWard(ward.id),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.border),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(ward.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${reporting.submitted}/${reporting.total} submitted · ${reporting.outstanding} outstanding',
-                          style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    '${(reporting.percent * 100).round()}%',
-                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary),
-                  ),
-                  const Icon(Icons.chevron_right, color: AppColors.textMuted),
-                ],
-              ),
-            ),
-          );
-        }),
-        const SizedBox(height: 16),
-        const SectionLabel('RECENT ACTIVITY'),
-        const SizedBox(height: 12),
-        ...store.activities.take(5).map(
-              (item) => Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.border),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    Text(item.detail, style: const TextStyle(color: AppColors.textMuted)),
-                    const SizedBox(height: 4),
-                    Text(
-                      formatWhen(item.timestamp),
-                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+        AdminBreakdownList(
+          loading: _loadingBreakdown,
+          error: _breakdownError,
+          items: _breakdown,
+          onRetry: _loadBreakdown,
+          onTap: (item) => widget.onOpenWard(item.id),
+        ),
         const SizedBox(height: 16),
         const SectionLabel('QUICK ACCESS'),
         const SizedBox(height: 12),
@@ -193,26 +199,16 @@ class LgaDashboardPage extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            _quick('Manage users', Icons.group_outlined, onOpenUsers),
-            _quick('Election monitoring', Icons.insights_outlined, onOpenMonitoring),
-            _quick('View results', Icons.description_outlined, onOpenResults),
-            _quick('Reports', Icons.assessment_outlined, onOpenReports),
+            _quick('Manage users', Icons.group_outlined, widget.onOpenUsers),
+            _quick(
+              'Election monitoring',
+              Icons.insights_outlined,
+              widget.onOpenMonitoring,
+            ),
+            _quick('View results', Icons.description_outlined, widget.onOpenResults),
+            _quick('Reports', Icons.assessment_outlined, widget.onOpenReports),
           ],
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Illustrative operational figures for UI preview when live APIs are unavailable.',
-          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-        ),
-      ],
-    );
-  }
-
-  Widget _pair(String label, String value) {
-    return Row(
-      children: [
-        Expanded(child: Text(label, style: const TextStyle(color: AppColors.textMuted))),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
       ],
     );
   }

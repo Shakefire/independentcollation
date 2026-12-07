@@ -69,8 +69,18 @@ class ApiClient {
     if (items is List) {
       return items.map((e) => Map<String, Object?>.from(e as Map)).toList();
     }
-    // Some backends return the array as data directly via ok() wrapping a list —
-    // handle list-at-root through raw send.
+    return const [];
+  }
+
+  Future<List<Map<String, Object?>>> listEligibleContests(String electionId) async {
+    final data = await _sendData(
+      'GET',
+      '/api/v1/results/elections/$electionId/contests',
+    );
+    final items = data['items'] ?? data['contests'] ?? data;
+    if (items is List) {
+      return items.map((e) => Map<String, Object?>.from(e as Map)).toList();
+    }
     return const [];
   }
 
@@ -84,12 +94,199 @@ class ApiClient {
     );
   }
 
+  Future<Map<String, Object?>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) {
+    return _sendData(
+      'POST',
+      '/api/v1/auth/change-password',
+      body: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      },
+    );
+  }
+
   Future<Map<String, Object?>> submitResult(Map<String, Object?> body) {
     return _sendData('POST', '/api/v1/results', body: body);
   }
 
   Future<Map<String, Object?>> getSubmission(String submissionId) {
     return _sendData('GET', '/api/v1/results/$submissionId');
+  }
+
+  Future<Map<String, Object?>> listMySubmissions({
+    String? electionId,
+    String? contestId,
+    String? status,
+    int page = 1,
+    int pageSize = 50,
+  }) {
+    return _sendData(
+      'GET',
+      '/api/v1/results/my-submissions',
+      queryParameters: {
+        'page': '$page',
+        'pageSize': '$pageSize',
+        if (electionId != null && electionId.isNotEmpty) 'electionId': electionId,
+        if (contestId != null && contestId.isNotEmpty) 'contestId': contestId,
+        if (status != null && status.isNotEmpty) 'status': status,
+      },
+    );
+  }
+
+  Future<Map<String, Object?>> listAdminSubmissions({
+    String? electionId,
+    String? contestId,
+    String? stateId,
+    String? lgaId,
+    String? wardId,
+    String? pollingUnitId,
+    String? status,
+    String? search,
+    int page = 1,
+    int pageSize = 50,
+  }) {
+    return _sendData(
+      'GET',
+      '/api/v1/results/admin',
+      queryParameters: {
+        'page': '$page',
+        'pageSize': '$pageSize',
+        if (electionId != null && electionId.isNotEmpty) 'electionId': electionId,
+        if (contestId != null && contestId.isNotEmpty) 'contestId': contestId,
+        if (stateId != null && stateId.isNotEmpty) 'stateId': stateId,
+        if (lgaId != null && lgaId.isNotEmpty) 'lgaId': lgaId,
+        if (wardId != null && wardId.isNotEmpty) 'wardId': wardId,
+        if (pollingUnitId != null && pollingUnitId.isNotEmpty)
+          'pollingUnitId': pollingUnitId,
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (search != null && search.isNotEmpty) 'search': search,
+      },
+    );
+  }
+
+  Future<Map<String, Object?>> collationSummary({
+    required String electionId,
+    required String contestId,
+    String level = 'state',
+    String? stateId,
+    String? lgaId,
+    String? wardId,
+    String? pollingUnitId,
+  }) {
+    return _sendData(
+      'GET',
+      '/api/v1/collation/summary',
+      queryParameters: {
+        'electionId': electionId,
+        'contestId': contestId,
+        'level': level,
+        if (stateId != null && stateId.isNotEmpty) 'stateId': stateId,
+        if (lgaId != null && lgaId.isNotEmpty) 'lgaId': lgaId,
+        if (wardId != null && wardId.isNotEmpty) 'wardId': wardId,
+        if (pollingUnitId != null && pollingUnitId.isNotEmpty)
+          'pollingUnitId': pollingUnitId,
+      },
+    );
+  }
+
+  Future<Map<String, Object?>> collationOutstanding({
+    required String electionId,
+    required String contestId,
+    String? stateId,
+    String? lgaId,
+    String? wardId,
+    int page = 1,
+    int pageSize = 50,
+  }) {
+    return _sendData(
+      'GET',
+      '/api/v1/collation/outstanding',
+      queryParameters: {
+        'electionId': electionId,
+        'contestId': contestId,
+        'page': '$page',
+        'pageSize': '$pageSize',
+        if (stateId != null && stateId.isNotEmpty) 'stateId': stateId,
+        if (lgaId != null && lgaId.isNotEmpty) 'lgaId': lgaId,
+        if (wardId != null && wardId.isNotEmpty) 'wardId': wardId,
+      },
+    );
+  }
+
+  Future<Map<String, Object?>> collationBreakdown({
+    required String electionId,
+    required String contestId,
+    required String parentLevel,
+    String? stateId,
+    String? lgaId,
+    String? wardId,
+    int page = 1,
+    int pageSize = 100,
+  }) {
+    return _sendData(
+      'GET',
+      '/api/v1/collation/breakdown',
+      queryParameters: {
+        'electionId': electionId,
+        'contestId': contestId,
+        'parentLevel': parentLevel,
+        'page': '$page',
+        'pageSize': '$pageSize',
+        if (stateId != null && stateId.isNotEmpty) 'stateId': stateId,
+        if (lgaId != null && lgaId.isNotEmpty) 'lgaId': lgaId,
+        if (wardId != null && wardId.isNotEmpty) 'wardId': wardId,
+      },
+    );
+  }
+
+  Future<List<Map<String, Object?>>> listElections({String? status}) async {
+    final data = await _sendData(
+      'GET',
+      '/api/v1/elections',
+      queryParameters: {
+        if (status != null && status.isNotEmpty) 'status': status,
+        'pageSize': '100',
+      },
+    );
+    return _itemsList(data);
+  }
+
+  Future<List<Map<String, Object?>>> listElectionContests(String electionId) async {
+    final data = await _sendData('GET', '/api/v1/elections/$electionId');
+    final contests = data['contests'];
+    if (contests is List) {
+      return contests.map((e) => Map<String, Object?>.from(e as Map)).toList();
+    }
+    return const [];
+  }
+
+  /// Binary export download — returns raw bytes and content headers.
+  Future<({Uint8List bytes, String? contentType, String? fileName})> downloadExport(
+    String path, {
+    Map<String, String>? queryParameters,
+  }) async {
+    final response = await send(
+      'GET',
+      path.startsWith('/') ? path : '/$path',
+      queryParameters: queryParameters,
+    );
+    if (response.statusCode >= 400) {
+      throw _errorFrom(response.decoded, response.statusCode);
+    }
+    final disposition = response.raw.headers['content-disposition'];
+    String? fileName;
+    if (disposition != null) {
+      final match = RegExp(r'filename="?([^";]+)"?').firstMatch(disposition);
+      fileName = match?.group(1);
+    }
+    return (
+      bytes: response.raw.bodyBytes,
+      contentType: response.raw.headers['content-type'],
+      fileName: fileName,
+    );
   }
 
   // --- Evidence (Phase 7) ---
