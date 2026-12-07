@@ -12,10 +12,14 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string; passwordUpdated?: string }>;
 }) {
   if (!isUiOnlyMode()) {
-    const user = await getCurrentUser();
-    if (dashboardAccess(user) === "allow") {
-      if (user?.mustChangePassword) redirect("/dashboard/change-password");
-      redirect("/dashboard");
+    try {
+      const user = await getCurrentUser();
+      if (dashboardAccess(user) === "allow") {
+        if (user?.mustChangePassword) redirect("/dashboard/change-password");
+        redirect("/dashboard");
+      }
+    } catch {
+      // Session probe must never block the login form (stale cookies / API blips).
     }
   }
 

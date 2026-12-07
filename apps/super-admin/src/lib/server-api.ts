@@ -15,10 +15,29 @@ function cookieOptions(expiresAt: string) {
   };
 }
 
-async function persistSession(session: AuthSession) {
-  const jar = await cookies();
-  jar.set(accessCookie, session.accessToken, cookieOptions(session.accessExpiresAt));
-  jar.set(refreshCookie, session.refreshToken, cookieOptions(session.refreshExpiresAt));
+/**
+ * Cookie writes are only allowed in Route Handlers / Server Actions.
+ * During RSC page renders (e.g. /login calling getCurrentUser), Next.js throws
+ * if we mutate cookies — that previously 500'd the login page for stale sessions.
+ */
+async function tryPersistSession(session: AuthSession): Promise<void> {
+  try {
+    const jar = await cookies();
+    jar.set(accessCookie, session.accessToken, cookieOptions(session.accessExpiresAt));
+    jar.set(refreshCookie, session.refreshToken, cookieOptions(session.refreshExpiresAt));
+  } catch {
+    // Ignore: caller can still use the in-memory access token for this request.
+  }
+}
+
+async function tryClearSessionCookies(): Promise<void> {
+  try {
+    const jar = await cookies();
+    jar.delete(accessCookie);
+    jar.delete(refreshCookie);
+  } catch {
+    // Ignore during RSC renders.
+  }
 }
 
 async function refreshAccessToken(): Promise<string | null> {
@@ -30,11 +49,10 @@ async function refreshAccessToken(): Promise<string | null> {
       method: "POST",
       body: JSON.stringify({ refreshToken }),
     });
-    await persistSession(session);
+    await tryPersistSession(session);
     return session.accessToken;
   } catch {
-    jar.delete(accessCookie);
-    jar.delete(refreshCookie);
+    await tryClearSessionCookies();
     return null;
   }
 }
