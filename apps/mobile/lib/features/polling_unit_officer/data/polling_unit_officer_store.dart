@@ -20,7 +20,7 @@ class PollingUnitOfficerStore {
 
   static final PollingUnitOfficerStore instance = PollingUnitOfficerStore._();
 
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.1';
 
   /// Application-configured attachment limits (aligned with backend evidence policy).
   static const int maxImageBytes = 8 * 1024 * 1024;
@@ -28,12 +28,19 @@ class PollingUnitOfficerStore {
   static const int maxDocumentBytes = 10 * 1024 * 1024;
   static const int maxAttachmentBytes = maxVideoBytes;
 
-  static const _prefsKey = 'polling_unit_officer_result_drafts_v1';
-  static const _legacyPrefsKey = 'election_officer_result_drafts_v1';
-  static const _prefsNotifications = 'polling_unit_officer_notif_prefs_v1';
+  static const _legacyPrefsKeyV1 = 'polling_unit_officer_result_drafts_v1';
+  static const _legacyPrefsKeyV0 = 'election_officer_result_drafts_v1';
+  static const _legacyPrefsNotifications = 'polling_unit_officer_notif_prefs_v1';
+
+  static String draftsPrefsKeyFor(String userId) =>
+      'polling_unit_officer_result_drafts_v2_$userId';
+
+  static String notificationsPrefsKeyFor(String userId) =>
+      'polling_unit_officer_notif_prefs_v2_$userId';
 
   AuthUser? _user;
   ApiClient? _api;
+  String? _boundUserId;
   String? _catalogError;
   bool _catalogLoading = false;
 
@@ -60,17 +67,40 @@ class PollingUnitOfficerStore {
   final Map<String, List<ContestParty>> partiesByContestId = {};
   final Map<String, List<ContestParty>> partiesByContestName = {};
 
-  void bindSession({required AuthUser user, required ApiClient api}) {
+  Future<void> bindSession({
+    required AuthUser user,
+    required ApiClient api,
+  }) async {
+    final switched = _boundUserId != null && _boundUserId != user.id;
     _user = user;
     _api = api;
+    SyncService.instance.bindOwnerUserId(user.id);
+    if (switched || _boundUserId == null) {
+      // Drop previous account's in-memory state before loading the new owner.
+      drafts.clear();
+      elections.clear();
+      partiesByContestId.clear();
+      partiesByContestName.clear();
+      _catalogError = null;
+      _loaded = false;
+      _boundUserId = user.id;
+      await ensureLoaded();
+    } else {
+      _boundUserId = user.id;
+    }
   }
 
   void clearSession() {
     _user = null;
+    _boundUserId = null;
     elections.clear();
     partiesByContestId.clear();
     partiesByContestName.clear();
     _catalogError = null;
+    // Keep other accounts' drafts on disk; clear only in-memory working set.
+    drafts.clear();
+    _loaded = false;
+    SyncService.instance.bindOwnerUserId(null);
   }
 
   Future<void> refreshEligibleCatalog() async {
@@ -219,50 +249,119 @@ class PollingUnitOfficerStore {
     notificationPreferences = NotificationPreferences();
     lastSuccessfulSyncAt = null;
     _loaded = false;
+    _boundUserId = null;
+    _user = null;
+    _api = null;
+    elections.clear();
+    partiesByContestId.clear();
+    partiesByContestName.clear();
+    _catalogError = null;
   }
 
   Future<void> ensureLoaded() async {
-    if (_loaded) return;
+    final user = _user;
+    if (user == null) return;
+    if (_loaded && _boundUserId == user.id) return;
     final prefs = await SharedPreferences.getInstance();
-    var raw = prefs.getString(_prefsKey);
-    final hasLegacy = prefs.containsKey(_legacyPrefsKey);
-    if ((raw == null || raw.isEmpty) && hasLegacy) {
-      raw = prefs.getString(_legacyPrefsKey);
-      if (raw != null && raw.isNotEmpty) {
-        await prefs.setString(_prefsKey, raw);
-      }
-      await prefs.remove(_legacyPrefsKey);
-    } else if (hasLegacy) {
-      await prefs.remove(_legacyPrefsKey);
-    }
+    final key = draftsPrefsKeyFor(user.id);
+    var raw = prefs.getString(key);
     drafts.clear();
     if (raw != null && raw.isNotEmpty) {
       final list = jsonDecode(raw) as List<dynamic>;
       for (final item in list) {
-        drafts.add(
-          ResultDraft.fromJson(Map<String, dynamic>.from(item as Map)),
+        final draft = ResultDraft.fromJson(
+          Map<String, dynamic>.from(item as Map),
         );
+        if (draft.ownerUserId.isEmpty) {
+          draft.ownerUserId = user.id;
+        }
+        if (draft.ownerUserId == user.id) {
+          drafts.add(draft);
+        }
+      }
+    } else {
+      await _migrateLegacyDrafts(prefs, user);
+    }
+    final notifKey = notificationsPrefsKeyFor(user.id);
+    var prefsRaw = prefs.getString(notifKey);
+    if ((prefsRaw == null || prefsRaw.isEmpty) &&
+        prefs.containsKey(_legacyPrefsNotifications)) {
+      prefsRaw = prefs.getString(_legacyPrefsNotifications);
+      if (prefsRaw != null && prefsRaw.isNotEmpty) {
+        await prefs.setString(notifKey, prefsRaw);
       }
     }
-    final prefsRaw = prefs.getString(_prefsNotifications);
     if (prefsRaw != null && prefsRaw.isNotEmpty) {
       notificationPreferences = NotificationPreferences.fromJson(
         Map<String, dynamic>.from(jsonDecode(prefsRaw) as Map),
       );
+    } else {
+      notificationPreferences = NotificationPreferences();
     }
+    _boundUserId = user.id;
     _loaded = true;
   }
 
+  Future<void> _migrateLegacyDrafts(
+    SharedPreferences prefs,
+    AuthUser user,
+  ) async {
+    for (final legacyKey in [_legacyPrefsKeyV1, _legacyPrefsKeyV0]) {
+      final raw = prefs.getString(legacyKey);
+      if (raw == null || raw.isEmpty) continue;
+      final remaining = <Map<String, dynamic>>[];
+      final claimed = <ResultDraft>[];
+      final list = jsonDecode(raw) as List<dynamic>;
+      for (final item in list) {
+        final map = Map<String, dynamic>.from(item as Map);
+        final draft = ResultDraft.fromJson(map);
+        final ownedByUser =
+            draft.ownerUserId == user.id ||
+            (draft.ownerUserId.isEmpty &&
+                draft.pollingUnitId == user.assignedPollingUnitId);
+        if (ownedByUser) {
+          draft.ownerUserId = user.id;
+          claimed.add(draft);
+        } else {
+          remaining.add(map);
+        }
+      }
+      if (claimed.isNotEmpty) {
+        drafts.addAll(claimed);
+        await _persist();
+      }
+      if (remaining.isEmpty) {
+        await prefs.remove(legacyKey);
+      } else {
+        await prefs.setString(legacyKey, jsonEncode(remaining));
+      }
+    }
+  }
+
   Future<void> _persist() async {
+    final user = _user;
+    if (user == null) return;
     final prefs = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(drafts.map((item) => item.toJson()).toList());
-    await prefs.setString(_prefsKey, encoded);
+    final owned = drafts
+        .where((item) => item.ownerUserId == user.id)
+        .map((item) => item.toJson())
+        .toList();
+    await prefs.setString(draftsPrefsKeyFor(user.id), jsonEncode(owned));
+  }
+
+  /// Visible drafts for the bound account only.
+  List<ResultDraft> get ownedDrafts {
+    final userId = _user?.id;
+    if (userId == null) return const [];
+    return drafts.where((item) => item.ownerUserId == userId).toList();
   }
 
   Future<void> saveNotificationPreferences() async {
+    final user = _user;
+    if (user == null) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _prefsNotifications,
+      notificationsPrefsKeyFor(user.id),
       jsonEncode(notificationPreferences.toJson()),
     );
   }
@@ -289,17 +388,25 @@ class PollingUnitOfficerStore {
     return partiesByContestName[contest] ?? const [];
   }
 
-  ResultDraft? draftById(String id) =>
-      drafts.where((item) => item.id == id).firstOrNull;
+  ResultDraft? draftById(String id) {
+    final userId = _user?.id;
+    return ownedDrafts.where((item) {
+      if (item.id != id) return false;
+      if (userId != null && item.ownerUserId != userId) return false;
+      return true;
+    }).firstOrNull;
+  }
 
   ResultDraft? activeDraftFor({
     required String electionId,
     required String contest,
     String? contestId,
   }) {
-    return drafts
+    final userId = _user?.id;
+    return ownedDrafts
         .where(
           (item) =>
+              (userId == null || item.ownerUserId == userId) &&
               item.electionId == electionId &&
               (contestId != null
                   ? item.contestId == contestId
@@ -316,9 +423,11 @@ class PollingUnitOfficerStore {
     required String contest,
     String? contestId,
   }) {
-    return drafts
+    final userId = _user?.id;
+    return ownedDrafts
         .where(
           (item) =>
+              (userId == null || item.ownerUserId == userId) &&
               item.electionId == electionId &&
               (contestId != null
                   ? item.contestId == contestId
@@ -363,36 +472,37 @@ class PollingUnitOfficerStore {
   int get outstandingContestCount =>
       (availableContestCount - submittedContestCount).clamp(0, 999);
 
-  int get draftCount =>
-      drafts.where((item) => item.status == OfficerSubmissionStatus.draft).length;
+  int get draftCount => ownedDrafts
+      .where((item) => item.status == OfficerSubmissionStatus.draft)
+      .length;
 
-  int get pendingSyncCount => drafts
+  int get pendingSyncCount => ownedDrafts
       .where((item) => item.status == OfficerSubmissionStatus.pendingSync)
       .length;
 
-  int get submittingCount => drafts
+  int get submittingCount => ownedDrafts
       .where((item) => item.status == OfficerSubmissionStatus.submitting)
       .length;
 
-  int get failedCount => drafts
+  int get failedCount => ownedDrafts
       .where((item) => item.status == OfficerSubmissionStatus.failed)
       .length;
 
-  int get submittedCount => drafts
+  int get submittedCount => ownedDrafts
       .where((item) => item.status == OfficerSubmissionStatus.submitted)
       .length;
 
-  List<ResultDraft> get pendingSyncItems => drafts
+  List<ResultDraft> get pendingSyncItems => ownedDrafts
       .where((item) => item.status == OfficerSubmissionStatus.pendingSync)
       .toList();
 
-  List<ResultDraft> get failedItems => drafts
+  List<ResultDraft> get failedItems => ownedDrafts
       .where((item) => item.status == OfficerSubmissionStatus.failed)
       .toList();
 
   List<OfficerActivity> recentActivity() {
     final items = <OfficerActivity>[];
-    final sorted = [...drafts]
+    final sorted = [...ownedDrafts]
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     for (final draft in sorted.take(5)) {
       final election = electionById(draft.electionId);
@@ -443,7 +553,7 @@ class PollingUnitOfficerStore {
         ),
       );
     }
-    for (final draft in drafts.where(
+    for (final draft in ownedDrafts.where(
       (item) => item.status == OfficerSubmissionStatus.submitted,
     )) {
       if (!notificationPreferences.submissionUpdates) continue;
@@ -474,6 +584,13 @@ class PollingUnitOfficerStore {
     String? electionName,
   }) async {
     await ensureLoaded();
+    final user = _user;
+    if (user == null) {
+      throw const AppException(
+        code: 'NOT_AUTHENTICATED',
+        message: 'Sign in again before entering results.',
+      );
+    }
     final puId = assignedPollingUnitId;
     if (puId.isEmpty) {
       throw const AppException(
@@ -488,6 +605,7 @@ class PollingUnitOfficerStore {
       contestId: contestId,
     );
     if (existing != null) {
+      existing.ownerUserId = user.id;
       existing.contestId = contestId;
       existing.electionName ??= electionName ?? electionById(electionId)?.name;
       existing.pollingUnitId = puId;
@@ -497,6 +615,7 @@ class PollingUnitOfficerStore {
 
     final draft = ResultDraft(
       id: newUuidV4(),
+      ownerUserId: user.id,
       electionId: electionId,
       electionName: electionName ?? electionById(electionId)?.name,
       contest: contest,
@@ -510,6 +629,21 @@ class PollingUnitOfficerStore {
   }
 
   Future<void> saveDraft(ResultDraft draft) async {
+    final user = _user;
+    if (user == null) {
+      throw const AppException(
+        code: 'NOT_AUTHENTICATED',
+        message: 'Sign in again before saving a draft.',
+      );
+    }
+    if (draft.ownerUserId.isNotEmpty && draft.ownerUserId != user.id) {
+      throw const AppException(
+        code: 'OWNERSHIP_MISMATCH',
+        message: 'This draft belongs to another account and cannot be saved here.',
+        permanent: true,
+      );
+    }
+    draft.ownerUserId = user.id;
     draft.updatedAt = DateTime.now().toUtc();
     if (draft.status == OfficerSubmissionStatus.submitted) {
       return;
@@ -529,6 +663,21 @@ class PollingUnitOfficerStore {
   }
 
   Future<SubmitAttemptResult> attemptSubmit(ResultDraft draft) async {
+    final user = _user;
+    if (user == null) {
+      return const SubmitAttemptResult(
+        outcome: SubmitOutcome.failed,
+        message: 'Sign in again before submitting.',
+      );
+    }
+    if (draft.ownerUserId.isNotEmpty && draft.ownerUserId != user.id) {
+      return const SubmitAttemptResult(
+        outcome: SubmitOutcome.failed,
+        message:
+            'This draft belongs to another account and cannot be submitted with the current sign-in.',
+      );
+    }
+    draft.ownerUserId = user.id;
     if (draft.isServerConfirmed &&
         draft.status == OfficerSubmissionStatus.complete) {
       return const SubmitAttemptResult(
@@ -603,6 +752,7 @@ class PollingUnitOfficerStore {
 
       final record = await sync.engine!.confirmForSync(
         localId: draft.id,
+        ownerUserId: user.id,
         electionId: draft.electionId,
         contestId: contestId,
         contestName: draft.contest,

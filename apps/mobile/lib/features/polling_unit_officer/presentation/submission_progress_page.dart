@@ -7,6 +7,22 @@ import '../data/polling_unit_officer_store.dart';
 import '../models/polling_unit_officer_models.dart';
 import 'submission_detail_page.dart';
 
+bool isServerAcceptedSubmission(ResultDraft? draft) {
+  if (draft == null) return false;
+  if (draft.status == OfficerSubmissionStatus.submitted ||
+      draft.status == OfficerSubmissionStatus.resultAcceptedPendingEvidence ||
+      draft.status == OfficerSubmissionStatus.complete) {
+    return true;
+  }
+  return draft.serverSubmissionId != null && draft.submissionReference != null;
+}
+
+bool isSubmissionPendingSync(ResultDraft? draft, SubmitOutcome? outcome) {
+  if (outcome == SubmitOutcome.pendingSync) return true;
+  return draft?.status == OfficerSubmissionStatus.pendingSync ||
+      draft?.status == OfficerSubmissionStatus.submitting;
+}
+
 class SubmissionProgressPage extends StatefulWidget {
   const SubmissionProgressPage({super.key, required this.draftId});
 
@@ -57,8 +73,8 @@ class _SubmissionProgressPageState extends State<SubmissionProgressPage> {
   Widget build(BuildContext context) {
     final draft = PollingUnitOfficerStore.instance.draftById(widget.draftId);
     final success =
-        _outcome == SubmitOutcome.success &&
-        draft?.status == OfficerSubmissionStatus.submitted;
+        _outcome == SubmitOutcome.success && isServerAcceptedSubmission(draft);
+    final pending = !success && isSubmissionPendingSync(draft, _outcome);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -68,6 +84,8 @@ class _SubmissionProgressPageState extends State<SubmissionProgressPage> {
               ? 'Submitting Results'
               : success
               ? 'Submission Confirmed'
+              : pending
+              ? 'Submission In Progress'
               : 'Submission Not Completed',
         ),
       ),
@@ -89,9 +107,12 @@ class _SubmissionProgressPageState extends State<SubmissionProgressPage> {
               color: AppColors.success,
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Your results have been submitted successfully.',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            Text(
+              draft?.status ==
+                      OfficerSubmissionStatus.resultAcceptedPendingEvidence
+                  ? 'Your result was received by the server. Evidence upload or verification may still be finishing.'
+                  : 'Your results have been submitted successfully.',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 16),
             const SectionLabel('REFERENCE NUMBER'),
@@ -104,6 +125,23 @@ class _SubmissionProgressPageState extends State<SubmissionProgressPage> {
             _row('Submitted', draft?.serverSubmittedAt == null
                 ? '—'
                 : formatWhen(draft!.serverSubmittedAt!)),
+          ] else if (pending) ...[
+            const Icon(
+              Icons.cloud_upload_outlined,
+              size: 48,
+              color: AppColors.primary,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Your submission is saved and waiting to finish synchronizing.',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _message ??
+                  'Keep the app online so the result and evidence can finish sending. This is not a failed submission.',
+              style: const TextStyle(color: AppColors.textMuted, height: 1.45),
+            ),
           ] else ...[
             const Icon(
               Icons.cloud_off_outlined,
@@ -157,6 +195,17 @@ class _SubmissionProgressPageState extends State<SubmissionProgressPage> {
                   ),
                 );
               },
+            ),
+            const SizedBox(height: 10),
+            AppButton(
+              label: 'Return to Dashboard',
+              variant: AppButtonVariant.secondary,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+          ] else if (pending) ...[
+            AppButton(
+              label: 'Open Sync',
+              onPressed: () => Navigator.of(context).pop(true),
             ),
             const SizedBox(height: 10),
             AppButton(

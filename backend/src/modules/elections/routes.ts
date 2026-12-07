@@ -46,12 +46,12 @@ electionRoutes.get("/", async (c) => {
     page: c.req.query("page") ?? undefined,
     pageSize: c.req.query("pageSize") ?? undefined,
   });
-  return ok(c, await listElections(c.env.DB, query));
+  return ok(c, await listElections(c.env.DB, query, c.get("user")));
 });
 
 electionRoutes.get("/:id", async (c) => {
   const { id } = parseOrThrow(electionIdParamSchema, { id: c.req.param("id") });
-  return ok(c, await getElection(c.env.DB, id));
+  return ok(c, await getElection(c.env.DB, id, c.get("user")));
 });
 
 electionRoutes.post("/", requireRoles("SUPER_ADMIN"), async (c) => {

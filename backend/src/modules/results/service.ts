@@ -246,10 +246,20 @@ export async function listEligibleElections(
     for (const contest of contests) {
       try {
         await assertPuEligibleForContest(database, election.id, contest.id, pollingUnitId);
+      } catch (error) {
+        if (error instanceof AppError && (error.status === 403 || error.status === 404 || error.status === 409)) {
+          continue;
+        }
+        throw error;
+      }
+      try {
         await loadContestParticipatingParties(database, contest.id);
         eligibleContestCount += 1;
-      } catch {
-        // not eligible
+      } catch (error) {
+        if (error instanceof AppError && error.code === "RESULT_VALIDATION_ERROR") {
+          continue;
+        }
+        throw error;
       }
     }
     if (eligibleContestCount > 0) {
@@ -293,27 +303,41 @@ export async function listEligibleContests(
   for (const contest of contests) {
     try {
       await assertPuEligibleForContest(database, electionId, contest.id, pollingUnitId);
-      const parties = await loadContestParticipatingParties(database, contest.id);
-      const existing = await findActiveSubmission(
-        database,
-        electionId,
-        contest.id,
-        pollingUnitId,
-      );
-      items.push({
-        id: contest.id,
-        electionId,
-        name: contest.name,
-        position: contest.position,
-        scopeLevel: contest.scopeLevel as EligibleContestDto["scopeLevel"],
-        constituency: contest.constituency,
-        parties,
-        alreadySubmitted: Boolean(existing),
-        existingSubmissionId: existing?.id ?? null,
-      });
-    } catch {
-      // skip ineligible
+    } catch (error) {
+      // Coverage / eligibility mismatches are expected skips for this PU.
+      if (error instanceof AppError && (error.status === 403 || error.status === 404 || error.status === 409)) {
+        continue;
+      }
+      throw error;
     }
+
+    let parties: Awaited<ReturnType<typeof loadContestParticipatingParties>>;
+    try {
+      parties = await loadContestParticipatingParties(database, contest.id);
+    } catch (error) {
+      // Contest without participating parties is not submittable — skip, do not fail the list.
+      if (error instanceof AppError && error.code === "RESULT_VALIDATION_ERROR") {
+        continue;
+      }
+      throw error;
+    }
+    const existing = await findActiveSubmission(
+      database,
+      electionId,
+      contest.id,
+      pollingUnitId,
+    );
+    items.push({
+      id: contest.id,
+      electionId,
+      name: contest.name,
+      position: contest.position,
+      scopeLevel: contest.scopeLevel as EligibleContestDto["scopeLevel"],
+      constituency: contest.constituency,
+      parties,
+      alreadySubmitted: Boolean(existing),
+      existingSubmissionId: existing?.id ?? null,
+    });
   }
   return { items };
 }

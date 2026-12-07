@@ -29,16 +29,17 @@ void main() {
   });
 
   group('local persistence', () {
-    test('upgrades schema to v2 and restores submissions after reopen', () async {
+    test('upgrades schema to v3 and restores submissions after reopen', () async {
       final path =
           '${Directory.systemTemp.path}/erms-offline-${newUuidV4()}.sqlite';
       final db1 = await LocalDatabase.open(path: path);
-      expect(await db1.meta('schema_version'), '2');
+      expect(await db1.meta('schema_version'), '3');
       final repo = OfflineRepository(db1);
       final now = DateTime.now().toUtc();
       await repo.upsertSubmission(
         LocalSubmissionRecord(
           localId: 'local-1',
+          ownerUserId: 'u1',
           electionId: 'el-1',
           contestId: 'ct-1',
           pollingUnitId: 'pu-1',
@@ -69,6 +70,7 @@ void main() {
       await repo.upsertSubmission(
         LocalSubmissionRecord(
           localId: 'local-2',
+          ownerUserId: 'u1',
           electionId: 'el',
           contestId: 'ct',
           pollingUnitId: 'pu',
@@ -92,7 +94,10 @@ void main() {
           createdAt: now,
         ),
       );
-      final due = await repo.dueOperations(now: now);
+      final due = await repo.dueOperationsForOwner(
+        ownerUserId: 'u1',
+        now: now,
+      );
       expect(due, hasLength(1));
       expect(due.first.type, SyncOperationType.submitResult);
       await db.close();
@@ -282,6 +287,7 @@ void main() {
         connectivity: connectivity,
         evidenceUploader: uploader,
       );
+      engine.bindOwnerUserId('u1');
 
       final file = File('${Directory.systemTemp.path}/ec8a-${newUuidV4()}.jpg');
       await file.writeAsBytes([0xff, 0xd8, 0xff, 0xd9]);
@@ -319,6 +325,7 @@ void main() {
 
       final first = await engine.confirmForSync(
         localId: 'draft-1',
+        ownerUserId: 'u1',
         electionId: 'el',
         contestId: 'ct',
         contestName: 'President',
@@ -351,6 +358,7 @@ void main() {
       // Retry must not mint a new idempotency key
       final second = await engine.confirmForSync(
         localId: 'draft-1',
+        ownerUserId: 'u1',
         electionId: 'el',
         contestId: 'ct',
         contestName: 'President',
@@ -403,8 +411,10 @@ void main() {
           tokenVault: UploadTokenVault(store),
         ),
       );
+      engine.bindOwnerUserId('u1');
       final record = await engine.confirmForSync(
         localId: 'offline-1',
+        ownerUserId: 'u1',
         electionId: 'el',
         contestId: 'ct',
         contestName: 'President',
@@ -453,9 +463,11 @@ void main() {
           tokenVault: UploadTokenVault(store),
         ),
       );
+      engine.bindOwnerUserId('u1');
 
       await engine.confirmForSync(
         localId: 'conflict-1',
+        ownerUserId: 'u1',
         electionId: 'el',
         contestId: 'ct',
         contestName: 'President',
@@ -471,6 +483,7 @@ void main() {
       expect(
         () => engine.confirmForSync(
           localId: 'conflict-1',
+          ownerUserId: 'u1',
           electionId: 'el',
           contestId: 'ct',
           contestName: 'President',

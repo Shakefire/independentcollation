@@ -46,6 +46,13 @@ class SyncEngine {
   StreamSubscription<bool>? _connectivitySub;
   final _listeners = <void Function()>[];
   DateTime? lastSuccessfulSyncAt;
+  String? _activeOwnerUserId;
+
+  void bindOwnerUserId(String? userId) {
+    _activeOwnerUserId = userId;
+  }
+
+  String? get activeOwnerUserId => _activeOwnerUserId;
 
   void addListener(void Function() listener) => _listeners.add(listener);
   void removeListener(void Function() listener) => _listeners.remove(listener);
@@ -85,6 +92,7 @@ class SyncEngine {
   /// Confirm a local draft for submission: persist stable idempotency key, enqueue ops.
   Future<LocalSubmissionRecord> confirmForSync({
     required String localId,
+    required String ownerUserId,
     required String electionId,
     required String contestId,
     required String contestName,
@@ -93,12 +101,29 @@ class SyncEngine {
     required List<LocalEvidenceRecord> evidence,
     String? existingIdempotencyKey,
   }) async {
+    if (ownerUserId.trim().isEmpty) {
+      throw const AppException(
+        code: 'OWNERSHIP_REQUIRED',
+        message: 'A signed-in account is required before confirming a submission.',
+        permanent: true,
+      );
+    }
     final now = DateTime.now().toUtc();
     final payloadJson = jsonEncode(resultPayload);
     final payloadHash = sha256Utf8Hex(payloadJson);
     final idempotencyKey = existingIdempotencyKey ?? newUuidV4();
 
     final existing = await repository.getSubmission(localId);
+    if (existing != null &&
+        existing.ownerUserId.isNotEmpty &&
+        existing.ownerUserId != ownerUserId) {
+      throw const AppException(
+        code: 'OWNERSHIP_MISMATCH',
+        message:
+            'This local submission belongs to another account and cannot be sent with the current sign-in.',
+        permanent: true,
+      );
+    }
     if (existing != null &&
         existing.idempotencyKey == idempotencyKey &&
         existing.payloadHash != payloadHash) {
@@ -113,6 +138,7 @@ class SyncEngine {
     final online = await connectivity.isOnline;
     final submission = LocalSubmissionRecord(
       localId: localId,
+      ownerUserId: ownerUserId,
       electionId: electionId,
       contestId: contestId,
       contestName: contestName,
@@ -156,6 +182,8 @@ class SyncEngine {
 
   Future<void> tick() async {
     if (_tickInFlight || sessionGuard.isPaused) return;
+    final ownerUserId = _activeOwnerUserId;
+    if (ownerUserId == null || ownerUserId.isEmpty) return;
     if (!await connectivity.isOnline) {
       await _markWaitingForInternet();
       return;
@@ -171,7 +199,9 @@ class SyncEngine {
         return;
       }
 
-      final due = await repository.dueOperations();
+      final due = await repository.dueOperationsForOwner(
+        ownerUserId: ownerUserId,
+      );
       // Process submit ops first, then evidence-related
       final submits = due
           .where((o) => o.type == SyncOperationType.submitResult)
@@ -188,8 +218,11 @@ class SyncEngine {
       await Future.wait(evidenceOps.map(_runOperation));
 
       // Also drive submissions that already have server IDs but pending evidence
-      final pending = await repository.submissionsNeedingSync();
+      final pending = await repository.submissionsNeedingSync(
+        ownerUserId: ownerUserId,
+      );
       for (final submission in pending) {
+        if (submission.ownerUserId != ownerUserId) continue;
         if (submission.serverSubmissionId != null &&
             (submission.localStatus == LocalSubmissionStatus.resultAccepted ||
                 submission.localStatus == LocalSubmissionStatus.uploadingEvidence ||
@@ -206,7 +239,11 @@ class SyncEngine {
   }
 
   Future<void> _markWaitingForInternet() async {
-    final rows = await repository.submissionsNeedingSync();
+    final ownerUserId = _activeOwnerUserId;
+    if (ownerUserId == null || ownerUserId.isEmpty) return;
+    final rows = await repository.submissionsNeedingSync(
+      ownerUserId: ownerUserId,
+    );
     for (final row in rows) {
       if (row.localStatus == LocalSubmissionStatus.readyToSync ||
           row.localStatus == LocalSubmissionStatus.preparing ||
@@ -261,6 +298,17 @@ class SyncEngine {
       throw const AppException(
         code: 'LOCAL_SUBMISSION_MISSING',
         message: 'Local submission was removed.',
+        permanent: true,
+      );
+    }
+    final ownerUserId = _activeOwnerUserId;
+    if (ownerUserId == null ||
+        ownerUserId.isEmpty ||
+        submission.ownerUserId != ownerUserId) {
+      throw const AppException(
+        code: 'OWNERSHIP_MISMATCH',
+        message:
+            'This local submission belongs to another account and cannot be sent with the current sign-in.',
         permanent: true,
       );
     }

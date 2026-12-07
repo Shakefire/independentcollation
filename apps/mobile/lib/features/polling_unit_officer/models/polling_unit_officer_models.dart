@@ -222,6 +222,7 @@ class ResultDraft {
     required this.contest,
     required this.pollingUnitId,
     required this.updatedAt,
+    required this.ownerUserId,
     this.electionName,
     this.contestId,
     this.status = OfficerSubmissionStatus.draft,
@@ -246,6 +247,8 @@ class ResultDraft {
        supportingDocuments = supportingDocuments ?? [];
 
   final String id;
+  /// Immutable authenticated user id that owns this local draft.
+  String ownerUserId;
   String electionId;
   String? electionName;
   /// Display name of the contest (legacy field).
@@ -304,6 +307,7 @@ class ResultDraft {
 
   Map<String, Object?> toJson() => {
     'id': id,
+    'ownerUserId': ownerUserId,
     'electionId': electionId,
     if (electionName != null) 'electionName': electionName,
     'contest': contest,
@@ -342,6 +346,7 @@ class ResultDraft {
     }
     return ResultDraft(
       id: json['id'] as String,
+      ownerUserId: (json['ownerUserId'] as String?)?.trim() ?? '',
       electionId: json['electionId'] as String,
       electionName: json['electionName'] as String?,
       contest: json['contest'] as String,

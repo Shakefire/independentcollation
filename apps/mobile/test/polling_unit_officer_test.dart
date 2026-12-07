@@ -21,8 +21,7 @@ void main() {
   testWidgets('Polling Unit Officer shell shows assigned polling unit and nav', (
     tester,
   ) async {
-    await PollingUnitOfficerStore.instance.ensureLoaded();
-    PollingUnitOfficerStore.instance.bindSession(
+    await PollingUnitOfficerStore.instance.bindSession(
       user: const AuthUser(
         id: 'PUO-BAU-KAT-W04-PU001-0035',
         fullName: 'Fatima Bello',
@@ -72,8 +71,7 @@ void main() {
 
   testWidgets('results entry has no presiding officer field', (tester) async {
     final store = PollingUnitOfficerStore.instance;
-    await store.ensureLoaded();
-    store.bindSession(
+    await store.bindSession(
       user: const AuthUser(
         id: 'PUO-BAU-KAT-W04-PU001-0035',
         fullName: 'Fatima Bello',
@@ -111,8 +109,7 @@ void main() {
     tester,
   ) async {
     final store = PollingUnitOfficerStore.instance;
-    await store.ensureLoaded();
-    store.bindSession(
+    await store.bindSession(
       user: const AuthUser(
         id: 'PUO-BAU-KAT-W04-PU001-0035',
         fullName: 'Fatima Bello',
@@ -211,8 +208,7 @@ void main() {
 
   test('draft persists party totals and submit stays pending without API', () async {
     final store = PollingUnitOfficerStore.instance;
-    await store.ensureLoaded();
-    store.bindSession(
+    await store.bindSession(
       user: const AuthUser(
         id: 'PUO-BAU-KAT-W04-PU001-0035',
         fullName: 'Fatima Bello',

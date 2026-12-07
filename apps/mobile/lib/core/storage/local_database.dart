@@ -10,7 +10,7 @@ class LocalDatabase {
 
   Database get database => _database;
 
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   static Future<LocalDatabase> open({String? path}) async {
     final database = await openDatabase(
@@ -22,10 +22,14 @@ class LocalDatabase {
       onCreate: (db, version) async {
         await _createV1(db);
         if (version >= 2) await _upgradeV1ToV2(db);
+        if (version >= 3) await _upgradeV2ToV3(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2 && newVersion >= 2) {
           await _upgradeV1ToV2(db);
+        }
+        if (oldVersion < 3 && newVersion >= 3) {
+          await _upgradeV2ToV3(db);
         }
       },
     );
@@ -133,6 +137,20 @@ class LocalDatabase {
     await db.insert('local_meta', {
       'key': 'schema_version',
       'value': '2',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<void> _upgradeV2ToV3(Database db) async {
+    await db.execute(
+      'ALTER TABLE local_submissions ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT \'\'',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_submissions_owner '
+      'ON local_submissions(owner_user_id)',
+    );
+    await db.insert('local_meta', {
+      'key': 'schema_version',
+      'value': '3',
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'core/config/app_config.dart';
@@ -96,8 +98,16 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
   }
 
   void _bindOfficerStore(AuthUser user) {
-    if (!user.isPollingUnitOfficer) return;
-    PollingUnitOfficerStore.instance.bindSession(user: user, api: widget.api);
+    if (!user.isPollingUnitOfficer) {
+      PollingUnitOfficerStore.instance.clearSession();
+      return;
+    }
+    unawaited(
+      PollingUnitOfficerStore.instance.bindSession(
+        user: user,
+        api: widget.api,
+      ),
+    );
   }
 
   Future<void> _afterLogin() async {
@@ -112,6 +122,7 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
     // Clear in-memory authenticated state immediately so UI cannot keep navigating.
     setState(() => _user = null);
     PollingUnitOfficerStore.instance.clearSession();
+    await SyncService.instance.clearUploadTokens();
     await widget.auth.logout();
     if (!mounted) return;
     setState(() => _user = null);

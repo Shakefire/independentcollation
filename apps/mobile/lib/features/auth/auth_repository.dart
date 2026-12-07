@@ -1,5 +1,6 @@
 import '../../core/network/api_client.dart';
 import '../../core/storage/session_repository.dart';
+import '../../core/sync/sync_service.dart';
 import '../../core/utils/normalize_email.dart';
 import '../../shared/models/auth_session.dart';
 
@@ -14,6 +15,8 @@ class AuthRepository {
   Future<AuthUser> login(String email, String password) async {
     final session = await _api.login(normalizeEmail(email), password);
     await _sessions.save(session);
+    // New credentials are valid — unlatch any pause left by a prior expired session.
+    SyncService.instance.bindOwnerUserId(session.user.id);
     return session.user;
   }
 

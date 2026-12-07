@@ -1,5 +1,6 @@
-import { and, asc, count, desc, eq, like } from "drizzle-orm";
+import { and, asc, count, desc, eq, like, ne } from "drizzle-orm";
 import type {
+  AuthUser,
   CoverageItemDto,
   CoverageLevel,
   CreateElectionContestInput,
@@ -242,10 +243,22 @@ export async function listElections(
     page: number;
     pageSize: number;
   },
+  actor?: AuthUser,
 ): Promise<ElectionList> {
   const db = createDb(database);
   const filters = [];
-  if (input.status && input.status !== "all") {
+  const isSuper = actor?.roles.includes("SUPER_ADMIN") === true;
+  if (!isSuper) {
+    // Non–Super Admin callers must never see unpublished DRAFT configuration.
+    if (input.status === "DRAFT") {
+      return { total: 0, page: input.page, pageSize: input.pageSize, items: [] };
+    }
+    if (!input.status || input.status === "all") {
+      filters.push(ne(elections.status, "DRAFT"));
+    } else {
+      filters.push(eq(elections.status, input.status));
+    }
+  } else if (input.status && input.status !== "all") {
     filters.push(eq(elections.status, input.status));
   }
   if (input.electionType) {
@@ -292,8 +305,17 @@ export async function listElections(
   return { total, page: input.page, pageSize: input.pageSize, items };
 }
 
-export async function getElection(database: D1Database, id: string): Promise<ElectionDto> {
-  return toElectionDto(database, await getElectionRow(database, id));
+export async function getElection(
+  database: D1Database,
+  id: string,
+  actor?: AuthUser,
+): Promise<ElectionDto> {
+  const election = await getElectionRow(database, id);
+  // Only enforce when an HTTP actor is supplied; internal callers omit actor.
+  if (actor && election.status === "DRAFT" && !actor.roles.includes("SUPER_ADMIN")) {
+    throw new AppError(404, "NOT_FOUND", "Election not found.");
+  }
+  return toElectionDto(database, election);
 }
 
 export async function createElection(

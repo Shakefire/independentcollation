@@ -19,6 +19,7 @@ class SyncService {
   SessionGuard? sessionGuard;
   ConnectivityMonitor? connectivity;
   ApiClient? client;
+  UploadTokenVault? _tokenVault;
   bool _initialized = false;
 
   ApiClient get api {
@@ -30,6 +31,19 @@ class SyncService {
   }
 
   bool get isReady => _initialized && engine != null;
+
+  void bindOwnerUserId(String? userId) {
+    engine?.bindOwnerUserId(userId);
+    if (userId != null && userId.isNotEmpty) {
+      sessionGuard?.resumeSync();
+    } else {
+      sessionGuard?.pauseSync();
+    }
+  }
+
+  Future<void> clearUploadTokens() async {
+    await _tokenVault?.clearAll();
+  }
 
   Future<void> initialize({
     required ApiClient apiClient,
@@ -57,6 +71,7 @@ class SyncService {
     );
 
     final vault = UploadTokenVault(secureStore);
+    _tokenVault = vault;
     final uploader = EvidenceUploader(
       api: guardedClient,
       repository: repository!,

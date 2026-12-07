@@ -62,12 +62,28 @@ class _ContestSelectionPageState extends State<ContestSelectionPage> {
           const SizedBox(height: 24),
           const SectionLabel('AVAILABLE CONTESTS'),
           const SizedBox(height: 12),
+          if (store.catalogError != null && contests.isEmpty) ...[
+            Text(
+              store.catalogError!,
+              style: const TextStyle(color: AppColors.error, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            AppButton(
+              label: 'Retry',
+              variant: AppButtonVariant.secondary,
+              onPressed: () async {
+                await store.refreshEligibleCatalog();
+                if (mounted) setState(() {});
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
           if (contests.isEmpty)
-            const SizedBox(
+            SizedBox(
               height: 220,
               child: EmptyView(
                 title: 'No eligible contests',
-                message:
+                message: store.catalogError ??
                     'No open contest covers your assigned polling unit for this election.',
               ),
             )

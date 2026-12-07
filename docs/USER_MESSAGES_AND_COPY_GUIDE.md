@@ -49,21 +49,18 @@ Enforced identically in backend (`security-policy.ts`), Super Admin (`lib/brandi
 
 | Rule | Value |
 |------|--------|
-| Minimum | 8 characters |
-| Maximum | 200 characters |
-| Complexity | ≥1 uppercase, ≥1 lowercase, ≥1 digit |
+| Minimum | 4 characters |
+| Maximum | 8 characters (including generated temporary passwords) |
+| Complexity | None (any mix of letters, numbers, or symbols) |
 | Difference | Must differ from current password |
 
 ### Approved password copy
 
 | Key | Message | Type |
 |-----|---------|------|
-| `password.guidance` | Use 8–200 characters, including at least one uppercase letter, one lowercase letter and one number. | hint |
-| `password.tooShort` | Password must be at least 8 characters. | error |
-| `password.tooLong` | Password cannot exceed 200 characters. | error |
-| `password.needUpper` | Password must include an uppercase letter. | error |
-| `password.needLower` | Password must include a lowercase letter. | error |
-| `password.needDigit` | Password must include a number. | error |
+| `password.guidance` | Use 4–8 characters. Any mix of letters, numbers or symbols is allowed. | hint |
+| `password.tooShort` | Password must be at least 4 characters. | error |
+| `password.tooLong` | Password cannot exceed 8 characters. | error |
 | `password.mustDiffer` | New password must be different from your current password. | error |
 | `password.confirmMismatch` | New password and confirmation do not match. | error |
 | `password.currentIncorrect` | Current password is incorrect. | error |

@@ -1,10 +1,17 @@
 import { AppError } from "../errors";
 
-export const PASSWORD_MIN_LENGTH = 8;
-export const PASSWORD_MAX_LENGTH = 200;
+/** Minimum length for newly set passwords. */
+export const PASSWORD_MIN_LENGTH = 4;
+/** Maximum length for newly set / generated passwords. */
+export const PASSWORD_MAX_LENGTH = 8;
+/**
+ * Ceiling for login / current-password fields so existing longer passwords
+ * can still authenticate after the max-length policy was tightened.
+ */
+export const PASSWORD_INPUT_MAX_LENGTH = 200;
 
 export const PASSWORD_GUIDANCE =
-  "Use 8–200 characters, including at least one uppercase letter, one lowercase letter and one number.";
+  "Use 4–8 characters. Any mix of letters, numbers or symbols is allowed.";
 
 /** Rate-limit windows backed by D1 `auth_login_attempts` (not in-memory). */
 export const RATE_LIMIT = {
@@ -20,19 +27,10 @@ export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 
 export function assertPasswordPolicy(password: string): void {
   if (password.length < PASSWORD_MIN_LENGTH) {
-    throw new AppError(400, "VALIDATION_ERROR", "Password must be at least 8 characters.");
+    throw new AppError(400, "VALIDATION_ERROR", "Password must be at least 4 characters.");
   }
   if (password.length > PASSWORD_MAX_LENGTH) {
-    throw new AppError(400, "VALIDATION_ERROR", "Password cannot exceed 200 characters.");
-  }
-  if (!/[A-Z]/.test(password)) {
-    throw new AppError(400, "VALIDATION_ERROR", "Password must include an uppercase letter.");
-  }
-  if (!/[a-z]/.test(password)) {
-    throw new AppError(400, "VALIDATION_ERROR", "Password must include a lowercase letter.");
-  }
-  if (!/[0-9]/.test(password)) {
-    throw new AppError(400, "VALIDATION_ERROR", "Password must include a number.");
+    throw new AppError(400, "VALIDATION_ERROR", "Password cannot exceed 8 characters.");
   }
 }
 

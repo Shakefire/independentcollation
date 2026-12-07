@@ -15,4 +15,7 @@ class SecureKeyValueStore implements KeyValueStore {
 
   @override
   Future<void> write(String key, String value) => _storage.write(key: key, value: value);
+
+  @override
+  Future<Map<String, String>> readAll() => _storage.readAll();
 }

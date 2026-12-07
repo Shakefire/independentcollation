@@ -602,4 +602,36 @@ describe("elections", () => {
     });
     expect(ok.status).toBe(201);
   });
+
+  it("hides DRAFT elections from non-Super Admin readers", async () => {
+    const { token: admin } = await loginAs(["SUPER_ADMIN"]);
+    const partyId = await createActiveParty(admin, "Hide");
+    const created = await authJson(
+      "POST",
+      "/api/v1/elections",
+      admin,
+      nationalPresidentialPayload([partyId], crypto.randomUUID().slice(0, 6)),
+    );
+    expect(created.status).toBe(201);
+    const { data: draft } = await created.json<{ data: { id: string } }>();
+
+    const { token: stateAdmin } = await loginAs(["STATE_ADMIN"]);
+    const listed = await authJson("GET", "/api/v1/elections?status=all", stateAdmin);
+    expect(listed.status).toBe(200);
+    const listedBody = await listed.json<{
+      data: { items: Array<{ id: string; status: string }> };
+    }>();
+    expect(listedBody.data.items.find((item) => item.id === draft.id)).toBeUndefined();
+
+    const draftOnly = await authJson("GET", "/api/v1/elections?status=DRAFT", stateAdmin);
+    expect(draftOnly.status).toBe(200);
+    const draftBody = await draftOnly.json<{ data: { items: unknown[] } }>();
+    expect(draftBody.data.items).toHaveLength(0);
+
+    const detail = await authJson("GET", `/api/v1/elections/${draft.id}`, stateAdmin);
+    expect(detail.status).toBe(404);
+
+    const adminDetail = await authJson("GET", `/api/v1/elections/${draft.id}`, admin);
+    expect(adminDetail.status).toBe(200);
+  });
 });

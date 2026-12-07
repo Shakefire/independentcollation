@@ -6,7 +6,7 @@ Algorithm: **PBKDF2-SHA256**, 100,000 iterations, 16-byte random salt, 256-bit d
 
 Argon2id is preferred cryptographically but is not available in the Workers Web Crypto API without shipping WASM and raising CPU limits. Existing `pbkdf2-sha256$...` hashes verify unchanged. Upgrade path: introduce a new algorithm prefix and rehash on successful login.
 
-Password policy: 12–200 characters, at least one uppercase, one lowercase, and one digit.
+Password policy: 4–8 characters, any mix of letters, numbers, or symbols (no complexity rules). Generated temporary passwords are exactly 8 characters.
 
 ## Sessions
 

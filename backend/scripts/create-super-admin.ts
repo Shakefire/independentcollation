@@ -10,9 +10,9 @@ if (process.argv.includes("--remote")) {
   process.exit(1);
 }
 
-if (!email.includes("@") || password.length < 12) {
+if (!email.includes("@") || password.length < 4 || password.length > 8) {
   console.error(
-    "Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD (at least 8 characters with upper, lower, and a digit), then run this script again.",
+    "Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD (4–8 characters), then run this script again.",
   );
   process.exit(1);
 }

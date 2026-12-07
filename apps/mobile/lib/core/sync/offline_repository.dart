@@ -41,23 +41,57 @@ class OfflineRepository {
     return rows.map(_submissionFrom).toList();
   }
 
-  Future<List<LocalSubmissionRecord>> submissionsNeedingSync() async {
-    final rows = await _raw.query(
-      'local_submissions',
-      where:
-          'local_status IN (?, ?, ?, ?, ?, ?, ?)',
-      whereArgs: [
-        LocalSubmissionStatus.readyToSync.name,
-        LocalSubmissionStatus.waitingForInternet.name,
-        LocalSubmissionStatus.preparing.name,
-        LocalSubmissionStatus.sendingResult.name,
-        LocalSubmissionStatus.resultAccepted.name,
-        LocalSubmissionStatus.uploadingEvidence.name,
-        LocalSubmissionStatus.verifyingEvidence.name,
-      ],
-      orderBy: 'updated_at ASC',
+  Future<List<LocalSubmissionRecord>> submissionsNeedingSync({
+    String? ownerUserId,
+  }) async {
+    final statuses = [
+      LocalSubmissionStatus.readyToSync.name,
+      LocalSubmissionStatus.waitingForInternet.name,
+      LocalSubmissionStatus.preparing.name,
+      LocalSubmissionStatus.sendingResult.name,
+      LocalSubmissionStatus.resultAccepted.name,
+      LocalSubmissionStatus.uploadingEvidence.name,
+      LocalSubmissionStatus.verifyingEvidence.name,
+    ];
+    if (ownerUserId == null || ownerUserId.isEmpty) {
+      return const [];
+    }
+    final placeholders = List.filled(statuses.length, '?').join(', ');
+    final rows = await _raw.rawQuery(
+      '''
+      SELECT * FROM local_submissions
+      WHERE owner_user_id = ?
+        AND local_status IN ($placeholders)
+      ORDER BY updated_at ASC
+      ''',
+      [ownerUserId, ...statuses],
     );
     return rows.map(_submissionFrom).toList();
+  }
+
+  Future<List<SyncOperationRecord>> dueOperationsForOwner({
+    required String ownerUserId,
+    DateTime? now,
+  }) async {
+    final at = (now ?? DateTime.now().toUtc()).toIso8601String();
+    final rows = await _raw.rawQuery(
+      '''
+      SELECT o.* FROM sync_operations o
+      INNER JOIN local_submissions s
+        ON s.local_id = o.related_local_submission_id
+      WHERE s.owner_user_id = ?
+        AND o.state IN (?, ?)
+        AND (o.next_retry_at IS NULL OR o.next_retry_at <= ?)
+      ORDER BY o.created_at ASC
+      ''',
+      [
+        ownerUserId,
+        SyncOperationState.pending.name,
+        SyncOperationState.waitingRetry.name,
+        at,
+      ],
+    );
+    return rows.map(_opFrom).toList();
   }
 
   Future<void> upsertEvidence(LocalEvidenceRecord row) async {
@@ -146,6 +180,7 @@ class OfflineRepository {
 
   Map<String, Object?> _submissionMap(LocalSubmissionRecord r) => {
         'local_id': r.localId,
+        'owner_user_id': r.ownerUserId,
         'server_submission_id': r.serverSubmissionId,
         'election_id': r.electionId,
         'contest_id': r.contestId,
@@ -168,6 +203,7 @@ class OfflineRepository {
   LocalSubmissionRecord _submissionFrom(Map<String, Object?> row) {
     return LocalSubmissionRecord(
       localId: row['local_id']! as String,
+      ownerUserId: (row['owner_user_id'] as String?) ?? '',
       serverSubmissionId: row['server_submission_id'] as String?,
       electionId: row['election_id']! as String,
       contestId: row['contest_id']! as String,

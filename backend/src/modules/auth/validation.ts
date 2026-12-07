@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AppError } from "../../shared/errors";
 import {
   PASSWORD_GUIDANCE,
+  PASSWORD_INPUT_MAX_LENGTH,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   assertPasswordPolicy,
@@ -11,7 +12,8 @@ export { PASSWORD_GUIDANCE };
 
 export const loginSchema = z.object({
   email: z.string().trim().min(3).max(254),
-  password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  // Allow legacy longer passwords so existing accounts can still sign in.
+  password: z.string().min(1).max(PASSWORD_INPUT_MAX_LENGTH),
 });
 
 export const refreshSchema = z.object({
@@ -20,7 +22,10 @@ export const refreshSchema = z.object({
 
 export const changePasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, "Current password is required.").max(PASSWORD_MAX_LENGTH),
+    currentPassword: z
+      .string()
+      .min(1, "Current password is required.")
+      .max(PASSWORD_INPUT_MAX_LENGTH),
     newPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH),
   })
   .superRefine((value, ctx) => {

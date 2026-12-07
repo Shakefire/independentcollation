@@ -6,12 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/app_text_field.dart';
-import '../../../core/widgets/error_view.dart';
-import '../../../core/widgets/loading_view.dart';
-import '../../../core/widgets/offline_view.dart';
 import '../auth_repository.dart';
-
-enum _LoginPhase { form, loading, authError, offline }
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -34,7 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
-  _LoginPhase _phase = _LoginPhase.form;
+  bool _loading = false;
   bool _obscure = true;
   String? _userIdError;
   String? _passwordError;
@@ -59,29 +54,39 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
-    if (_phase == _LoginPhase.loading) return;
+    if (_loading) return;
     if (!_validate()) return;
 
-    setState(() => _phase = _LoginPhase.loading);
+    setState(() {
+      _loading = true;
+      _formError = null;
+    });
     try {
       await widget.auth.login(_userId.text, _password.text);
       if (!mounted) return;
+      _password.clear();
+      setState(() {
+        _loading = false;
+        _passwordError = null;
+        _formError = null;
+      });
       widget.onSignedIn();
     } on AppException catch (error) {
       if (!mounted) return;
-      if (error.code == 'NETWORK') {
-        setState(() => _phase = _LoginPhase.offline);
-        return;
-      }
       setState(() {
-        _phase = _LoginPhase.authError;
-        _formError =
-            'Unable to sign in. Check your User ID and password and try again.';
+        _loading = false;
+        if (error.code == 'NETWORK') {
+          _formError =
+              'Unable to reach the server. Check your connection and try again.';
+        } else {
+          _formError =
+              'Unable to sign in. Check your User ID and password and try again.';
+        }
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _phase = _LoginPhase.authError;
+        _loading = false;
         _formError =
             'Unable to sign in. Check your User ID and password and try again.';
       });
@@ -90,27 +95,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return switch (_phase) {
-      _LoginPhase.loading => const Scaffold(body: LoadingView()),
-      _LoginPhase.offline => Scaffold(
-        body: OfflineView(
-          onRetry: () => setState(() => _phase = _LoginPhase.form),
-        ),
-      ),
-      _LoginPhase.authError => Scaffold(
-        body: ErrorView(
-          title: 'Unable to sign in',
-          message:
-              _formError ??
-              'Unable to sign in. Check your User ID and password and try again.',
-          onRetry: () => setState(() => _phase = _LoginPhase.form),
-        ),
-      ),
-      _LoginPhase.form => _buildForm(context),
-    };
-  }
-
-  Widget _buildForm(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -143,10 +127,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.username],
+                  enabled: !_loading,
                   errorText: _userIdError,
                   onChanged: (_) {
-                    if (_userIdError != null)
-                      setState(() => _userIdError = null);
+                    if (_userIdError != null || _formError != null) {
+                      setState(() {
+                        _userIdError = null;
+                        _formError = null;
+                      });
+                    }
                   },
                 ),
                 const SizedBox(height: 18),
@@ -157,15 +146,34 @@ class _LoginScreenState extends State<LoginScreen> {
                   obscureText: _obscure,
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.password],
+                  enabled: !_loading,
                   errorText: _passwordError,
                   onToggleObscure: () => setState(() => _obscure = !_obscure),
                   onChanged: (_) {
-                    if (_passwordError != null)
-                      setState(() => _passwordError = null);
+                    if (_passwordError != null || _formError != null) {
+                      setState(() {
+                        _passwordError = null;
+                        _formError = null;
+                      });
+                    }
                   },
                 ),
+                if (_formError != null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    _formError!,
+                    style: const TextStyle(
+                      color: AppColors.error,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 28),
-                AppButton(label: 'Sign in', onPressed: _submit),
+                AppButton(
+                  label: 'Sign in',
+                  loading: _loading,
+                  onPressed: _loading ? null : _submit,
+                ),
                 const SizedBox(height: 28),
                 const Text(
                   'If you cannot sign in, contact an authorised administrator to reset your password.',
@@ -175,13 +183,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 if (widget.publicPortalUrl != null) ...[
                   const SizedBox(height: 18),
                   TextButton(
-                    onPressed: () async {
-                      final uri = Uri.parse(widget.publicPortalUrl!);
-                      await launchUrl(
-                        uri,
-                        mode: LaunchMode.externalApplication,
-                      );
-                    },
+                    onPressed: _loading
+                        ? null
+                        : () async {
+                            final uri = Uri.parse(widget.publicPortalUrl!);
+                            await launchUrl(
+                              uri,
+                              mode: LaunchMode.externalApplication,
+                            );
+                          },
                     child: const Text('PUBLIC PORTAL'),
                   ),
                 ],
@@ -192,5 +202,4 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
-
 }

@@ -130,6 +130,7 @@ class LocalSubmissionRecord {
     required this.createdAt,
     required this.updatedAt,
     required this.syncVersion,
+    required this.ownerUserId,
     this.serverSubmissionId,
     this.serverStatus,
     this.lastSyncAttemptAt,
@@ -140,6 +141,8 @@ class LocalSubmissionRecord {
   });
 
   final String localId;
+  /// Immutable authenticated owner — never sync under another session.
+  final String ownerUserId;
   String? serverSubmissionId;
   final String electionId;
   final String contestId;

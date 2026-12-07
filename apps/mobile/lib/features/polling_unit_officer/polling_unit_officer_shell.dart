@@ -52,24 +52,25 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
   @override
   void initState() {
     super.initState();
-    PollingUnitOfficerStore.instance.bindSession(
-      user: widget.user,
-      api: widget.api,
+    unawaited(
+      PollingUnitOfficerStore.instance
+          .bindSession(user: widget.user, api: widget.api)
+          .then((_) => PollingUnitOfficerStore.instance.refreshEligibleCatalog()),
     );
     _refreshUnread();
-    // Best-effort catalog refresh; failures leave empty eligible lists (no fixtures).
-    unawaited(PollingUnitOfficerStore.instance.refreshEligibleCatalog());
   }
 
   @override
   void didUpdateWidget(covariant PollingUnitOfficerShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.user.id != widget.user.id || oldWidget.api != widget.api) {
-      PollingUnitOfficerStore.instance.bindSession(
-        user: widget.user,
-        api: widget.api,
+      unawaited(
+        PollingUnitOfficerStore.instance
+            .bindSession(user: widget.user, api: widget.api)
+            .then(
+              (_) => PollingUnitOfficerStore.instance.refreshEligibleCatalog(),
+            ),
       );
-      unawaited(PollingUnitOfficerStore.instance.refreshEligibleCatalog());
     }
   }
 
@@ -99,7 +100,7 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
 
   Future<void> _startResultsFlow() async {
     final store = PollingUnitOfficerStore.instance;
-    store.bindSession(user: widget.user, api: widget.api);
+    await store.bindSession(user: widget.user, api: widget.api);
 
     final electionId = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const SelectElectionPage()),

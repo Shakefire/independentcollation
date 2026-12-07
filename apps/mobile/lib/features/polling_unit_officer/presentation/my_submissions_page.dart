@@ -82,7 +82,7 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
         final status = row['status']?.toString() ?? '';
         final statusKey = status.toLowerCase();
         if (statusKey == 'draft' || statusKey == 'saved') continue;
-        final linkedLocally = store.drafts.any((draft) {
+        final linkedLocally = store.ownedDrafts.any((draft) {
           if (draft.serverSubmissionId == id) return true;
           if (draft.submissionReference != null &&
               draft.submissionReference == reference) {
@@ -130,7 +130,7 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
   }
 
   List<ResultDraft> _filtered() {
-    var items = [...PollingUnitOfficerStore.instance.drafts];
+    var items = [...PollingUnitOfficerStore.instance.ownedDrafts];
     items = switch (_filter) {
       'Drafts' => items
           .where((item) => item.status == OfficerSubmissionStatus.draft)
@@ -232,7 +232,8 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
           ],
         ),
         const SizedBox(height: 8),
-        if (PollingUnitOfficerStore.instance.drafts.isEmpty && _serverOnly.isEmpty)
+        if (PollingUnitOfficerStore.instance.ownedDrafts.isEmpty &&
+            _serverOnly.isEmpty)
           EmptyView(
             title: 'No submissions yet',
             message:

@@ -18,4 +18,14 @@ class UploadTokenVault {
   Future<void> delete(String uploadSessionId) {
     return _store.delete('$_prefix$uploadSessionId');
   }
+
+  /// Clears lingering upload secrets after logout / account switch.
+  Future<void> clearAll() async {
+    final all = await _store.readAll();
+    for (final key in all.keys) {
+      if (key.startsWith(_prefix)) {
+        await _store.delete(key);
+      }
+    }
+  }
 }

@@ -583,4 +583,108 @@ describe("result submissions", () => {
       .where(eq(auditEvents.action, "result.deleted"));
     expect(deleteAudits.length).toBeGreaterThan(0);
   });
+
+  it("isolates submissions between same-named PUOs by immutable user id", async () => {
+    const { token: admin } = await loginAs(["SUPER_ADMIN"]);
+    const p1 = await createParty(admin, "Iso");
+    const { electionId, contestId } = await createOpenElection(admin, [p1]);
+
+    const now = new Date().toISOString();
+    const secondPu = "pu-05-12-04-002";
+    const existingPu = await createDb(env.DB)
+      .select({ id: geoPollingUnits.id })
+      .from(geoPollingUnits)
+      .where(eq(geoPollingUnits.id, secondPu))
+      .limit(1);
+    if (existingPu.length === 0) {
+      await createDb(env.DB).insert(geoPollingUnits).values({
+        id: secondPu,
+        wardId: GEO.madara,
+        name: "Madara Primary School",
+        code: "002",
+        createdAt: now,
+      });
+    }
+
+    const emailA = `same-name-a-${crypto.randomUUID()}@example.com`;
+    const emailB = `same-name-b-${crypto.randomUUID()}@example.com`;
+    const idA = await createUser(env.DB, {
+      fullName: "Aisha Bello",
+      email: emailA,
+      password,
+      roles: ["POLLING_UNIT_OFFICER"],
+    });
+    const idB = await createUser(env.DB, {
+      fullName: "Aisha Bello",
+      email: emailB,
+      password,
+      roles: ["POLLING_UNIT_OFFICER"],
+    });
+    await createDb(env.DB)
+      .update(users)
+      .set({
+        stateId: GEO.bauchi,
+        lgaId: GEO.katagum,
+        wardId: GEO.madara,
+        pollingUnitId: GEO.madaraPu,
+      })
+      .where(eq(users.id, idA));
+    await createDb(env.DB)
+      .update(users)
+      .set({
+        stateId: GEO.bauchi,
+        lgaId: GEO.katagum,
+        wardId: GEO.madara,
+        pollingUnitId: secondPu,
+      })
+      .where(eq(users.id, idB));
+
+    async function login(email: string) {
+      const response = await app.request(
+        "/api/v1/auth/login",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        },
+        env,
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json<{ data: { accessToken: string; user: { id: string } } }>();
+      return body.data;
+    }
+
+    const sessionA = await login(emailA);
+    const sessionB = await login(emailB);
+    expect(sessionA.user.id).not.toBe(sessionB.user.id);
+
+    const submitA = await authJson(
+      "POST",
+      "/api/v1/results",
+      sessionA.accessToken,
+      {
+        ...validPayload(electionId, contestId, [p1], `idem-${crypto.randomUUID()}`),
+        partyVotes: [{ partyId: p1, votes: 370 }],
+      },
+    );
+    expect(submitA.status).toBe(201);
+    const bodyA = await submitA.json<{ data: { id: string; submittedByUserId: string } }>();
+    expect(bodyA.data.submittedByUserId).toBe(idA);
+
+    const forbidden = await authJson(
+      "GET",
+      `/api/v1/results/${bodyA.data.id}`,
+      sessionB.accessToken,
+    );
+    expect(forbidden.status).toBe(403);
+
+    const mineB = await authJson(
+      "GET",
+      "/api/v1/results/my-submissions",
+      sessionB.accessToken,
+    );
+    expect(mineB.status).toBe(200);
+    const mineBody = await mineB.json<{ data: { items: Array<{ id: string }> } }>();
+    expect(mineBody.data.items.find((item) => item.id === bodyA.data.id)).toBeUndefined();
+  });
 });

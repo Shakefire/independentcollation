@@ -7,6 +7,7 @@ abstract class KeyValueStore {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
   Future<void> delete(String key);
+  Future<Map<String, String>> readAll();
 }
 
 class MemoryKeyValueStore implements KeyValueStore {
@@ -20,6 +21,9 @@ class MemoryKeyValueStore implements KeyValueStore {
 
   @override
   Future<void> write(String key, String value) async => values[key] = value;
+
+  @override
+  Future<Map<String, String>> readAll() async => Map<String, String>.from(values);
 }
 
 class SessionRepository {
