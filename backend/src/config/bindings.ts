@@ -5,6 +5,8 @@
 export type ErmsBindings = {
   DB: D1Database;
   EVIDENCE_BUCKET: R2Bucket;
+  /** Approved field-app APK releases (private; served via public Worker download routes). */
+  RELEASES_BUCKET?: R2Bucket;
   /** Async evidence integrity verification (optional in local until queue created). */
   EVIDENCE_VERIFY_QUEUE?: Queue;
   ENVIRONMENT: string;

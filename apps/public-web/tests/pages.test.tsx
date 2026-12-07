@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SiteHeader } from "@/components/site-header";
 import { Landing } from "@/features/home/landing";
 import { SearchPage } from "@/features/search/search-page";
 
@@ -18,6 +19,36 @@ describe("public pages", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/public/app/android/latest") && !url.includes("/download")) {
+          return Response.json({
+            success: true,
+            data: {
+              productName: "Independent Collation",
+              packageId: "com.electionresults.field",
+              versionName: "1.0.0",
+              versionCode: 1,
+              fileName: "Independent-Collation.apk",
+              contentType: "application/vnd.android.package-archive",
+              byteSize: 1024,
+              sha256: "ABC",
+              uploadedAt: new Date().toISOString(),
+              apiBaseUrl: "http://localhost:8787",
+              channel: "production",
+              downloadPath: "/api/v1/public/app/android/latest/download",
+              downloadFileName: "Independent-Collation.apk",
+              platformNote: "Android phones",
+            },
+          });
+        }
+        if (url.includes("/public/app/android/latest/download")) {
+          return new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 200,
+            headers: {
+              "content-type": "application/vnd.android.package-archive",
+              "content-length": "4",
+            },
+          });
+        }
         if (url.includes("/public/elections?") && !url.includes("/contests")) {
           return Response.json({
             success: true,
@@ -71,6 +102,17 @@ describe("public pages", () => {
     render(<SearchPage query="zzzz-not-an-election" />);
     await waitFor(() => {
       expect(screen.getByText(/No results found/i)).toBeTruthy();
+    });
+  });
+
+  it("shows Download App as the primary header action", async () => {
+    render(<SiteHeader />);
+    expect(screen.getByRole("button", { name: /Download App/i })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Search/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Download App/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Download Independent Collation/i })).toBeTruthy();
+      expect(screen.getByText(/How to install the app/i)).toBeTruthy();
     });
   });
 });

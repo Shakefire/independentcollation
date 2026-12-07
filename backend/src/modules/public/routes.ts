@@ -5,6 +5,10 @@ import type { AppVariables } from "../../shared/types";
 import { parseOrThrow, parseQuery } from "../../shared/validation";
 import { getPartyLogoBytes } from "../parties/service";
 import {
+  getLatestAndroidApkObject,
+  readLatestAndroidManifest,
+} from "../app-releases/service";
+import {
   authorizePublicEvidenceDownload,
   getPublicAggregate,
   getPublicElection,
@@ -153,4 +157,42 @@ publicRoutes.get("/search", async (c) => {
   const data = await publicSearch(c.env.DB, query);
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
   return ok(c, data);
+});
+
+/** Metadata for the approved Android field APK (no binary). */
+publicRoutes.get("/app/android/latest", async (c) => {
+  const manifest = await readLatestAndroidManifest(c.env);
+  c.header("Cache-Control", "public, max-age=60, must-revalidate");
+  return ok(c, {
+    ...manifest,
+    downloadPath: "/api/v1/public/app/android/latest/download",
+    downloadFileName: "Independent-Collation.apk",
+    platformNote:
+      "This APK is intended for Android phones. You can download it on desktop, then transfer it to an Android device.",
+  });
+});
+
+/** Streams the approved Android field APK from private R2. */
+publicRoutes.get("/app/android/latest/download", async (c) => {
+  const manifest = await readLatestAndroidManifest(c.env);
+  const object = await getLatestAndroidApkObject(c.env);
+  const headers = new Headers();
+  headers.set("content-type", "application/vnd.android.package-archive");
+  headers.set(
+    "content-disposition",
+    'attachment; filename="Independent-Collation.apk"',
+  );
+  headers.set("cache-control", "public, max-age=300, must-revalidate");
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("x-apk-package-id", manifest.packageId);
+  headers.set("x-apk-version-name", manifest.versionName);
+  headers.set("x-apk-sha256", manifest.sha256);
+  headers.set("x-request-id", c.get("requestId"));
+  if (typeof object.size === "number") {
+    headers.set("content-length", String(object.size));
+  }
+  if (object.httpEtag) {
+    headers.set("etag", object.httpEtag);
+  }
+  return new Response(object.body, { status: 200, headers });
 });

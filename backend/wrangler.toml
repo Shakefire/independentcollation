@@ -24,6 +24,10 @@ migrations_dir = "migrations"
 binding = "EVIDENCE_BUCKET"
 bucket_name = "erms-local-evidence"
 
+[[r2_buckets]]
+binding = "RELEASES_BUCKET"
+bucket_name = "erms-local-releases"
+
 # Evidence verification queue (local). Production queue is listed under [env.production]
 # but must not be created/activated without approval.
 [[queues.producers]]
@@ -62,6 +66,10 @@ migrations_dir = "migrations"
 [[env.production.r2_buckets]]
 binding = "EVIDENCE_BUCKET"
 bucket_name = "erms-production-evidence"
+
+[[env.production.r2_buckets]]
+binding = "RELEASES_BUCKET"
+bucket_name = "erms-production-releases"
 
 # Queue created in account (2026-12-06). Worker deploy / consumer attach still requires approval.
 [[env.production.queues.producers]]
