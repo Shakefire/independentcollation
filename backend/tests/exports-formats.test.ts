@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { app } from "../src/index";
 import { createUser } from "../src/modules/auth/service";
 
-const password = "Correct-horse-battery1";
+const password = "Test1234";
 
 async function loginAsSuperAdmin() {
   const email = `sa-export-${crypto.randomUUID()}@example.com`;

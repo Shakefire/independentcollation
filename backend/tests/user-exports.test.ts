@@ -6,7 +6,7 @@ import { app } from "../src/index";
 import { createUser } from "../src/modules/auth/service";
 import { hashPassword } from "../src/modules/auth/password";
 
-const password = "Correct-horse-battery1";
+const password = "Test1234";
 
 /** INEC-shaped sample geography used after migration 0005 clears fixtures. */
 const GEO = {

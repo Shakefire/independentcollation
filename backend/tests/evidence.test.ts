@@ -16,7 +16,7 @@ import { createUser } from "../src/modules/auth/service";
 import { sha256Bytes } from "../src/modules/evidence/checksum";
 import { processEvidenceVerificationJob } from "../src/modules/evidence/verification";
 
-const password = "Correct-horse-battery1";
+const password = "Test1234";
 
 const GEO = {
   bauchi: "st-05",

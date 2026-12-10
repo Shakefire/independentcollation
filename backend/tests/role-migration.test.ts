@@ -3,7 +3,7 @@ import { createUser } from "../src/modules/auth/service";
 import { AppError } from "../src/shared/errors";
 import { app } from "../src/index";
 
-const password = "Correct-horse-battery1";
+const password = "Test1234";
 
 function uniqueEmail() {
   return `puo-${crypto.randomUUID()}@example.com`;

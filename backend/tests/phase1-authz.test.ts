@@ -18,8 +18,8 @@ import { createUser } from "../src/modules/auth/service";
 import { hashToken } from "../src/shared/security/token-generation";
 import { readConfig } from "../src/config/env";
 
-const password = "Correct-horse-battery1";
-const nextPassword = "Correct-horse-battery2";
+const password = "Test1234";
+const nextPassword = "Test5678";
 
 async function post(path: string, body: unknown, token?: string) {
   return app.request(

@@ -11,7 +11,7 @@ import {
 import { app } from "../src/index";
 import { createUser } from "../src/modules/auth/service";
 
-const password = "Correct-horse-battery1";
+const password = "Test1234";
 
 const GEO = {
   bauchi: "st-05",

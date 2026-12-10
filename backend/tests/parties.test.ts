@@ -7,7 +7,7 @@ import { createUser } from "../src/modules/auth/service";
 import { assertPartyAssignable } from "../src/modules/parties/service";
 import { PARTY_LOGO_POLICY } from "../src/modules/parties/logo-policy";
 
-const password = "Correct-horse-battery1";
+const password = "Test1234";
 
 /** Minimal valid PNG (1x1). */
 const PNG_BYTES = Uint8Array.from([

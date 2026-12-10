@@ -7,7 +7,7 @@ if (process.argv.includes("--remote")) {
 }
 
 const email = (process.env.PUO_EMAIL ?? "puo.local@example.com").trim().toLowerCase();
-const password = process.env.PUO_PASSWORD ?? "Correct-horse-battery1";
+const password = process.env.PUO_PASSWORD ?? "Test1234";
 const fullName = process.env.PUO_NAME?.trim() || "Local Migrated PUO";
 
 const passwordHash = await hashPassword(password);

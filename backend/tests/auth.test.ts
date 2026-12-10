@@ -7,7 +7,7 @@ import { errorHandler } from "../src/middleware/error-handler";
 import { createUser } from "../src/modules/auth/service";
 import { Hono } from "hono";
 
-const password = "Correct-horse-battery1";
+const password = "Test1234";
 
 async function post(path: string, body: unknown, token?: string) {
   return app.request(
