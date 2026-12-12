@@ -101,6 +101,11 @@ p95/p99 under concurrent visitors was NOT TESTED. No load of 1,000–25,000 new 
 
 The Worker was not redeployed. No production migration was applied. Genuine election rows were not edited.
 
+Vercel rebuilt commit `b1ae72391c49c78eb4893392752246152b060859` on both production projects:
+
+- Public Results `dpl_FjiuxkrBKfuRvxLdbrdsxsgdphWf` is Ready and aliased to https://erms-public-web.vercel.app. The Vercel build took 17 seconds.
+- Super Admin `dpl_E6Eaece8MedmTVEQoZq6aNfkYdRh` is Ready and aliased to https://erms-super-admin.vercel.app.
+
 ## Not tested, and why
 
 - Camera, gallery, declaration video, offline kill/restart, and notification taps on the phone. The 1.0.2 APK did not build, and the installed app is still 1.0.1.
