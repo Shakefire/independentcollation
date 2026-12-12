@@ -3,7 +3,7 @@ import { AppError } from "../../shared/errors";
 import { ok } from "../../shared/responses";
 import type { AppVariables } from "../../shared/types";
 import { parseOrThrow, parseQuery } from "../../shared/validation";
-import { getPartyLogoBytes, materializeMissingPartyLogos } from "../parties/service";
+import { getPartyLogoBytes } from "../parties/service";
 import {
   getLatestAndroidApkObject,
   readLatestAndroidManifest,
@@ -81,7 +81,6 @@ publicRoutes.get("/elections/:electionId/contests/:contestId/results", async (c)
     wardId: c.req.query("wardId") ?? undefined,
     pollingUnitId: c.req.query("pollingUnitId") ?? undefined,
   });
-  await materializeMissingPartyLogos(c.env);
   const data = await getPublicAggregate(c.env.DB, params.electionId, params.contestId, query);
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
   return ok(c, data);
