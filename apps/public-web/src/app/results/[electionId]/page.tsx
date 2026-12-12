@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ResultsWorkspace } from "@/features/results/results-workspace";
 import { EmptyState } from "@/components/ui/empty-state";
 import { fetchElectionDetail, publicErrorMessage } from "@/lib/public-api";
+import { rethrowNextRedirect } from "@/lib/redirect";
 
 export async function generateMetadata({
   params,
@@ -16,7 +17,8 @@ export async function generateMetadata({
       title: `${detail.election.name} · Published results`,
       description: `Officially published results for ${detail.election.name}.`,
     };
-  } catch {
+  } catch (error) {
+    rethrowNextRedirect(error);
     return { title: "Published results" };
   }
 }
@@ -50,6 +52,7 @@ export default async function ElectionResultsPage({
       />
     );
   } catch (error) {
+    rethrowNextRedirect(error);
     const message = publicErrorMessage(error);
     if (message.toLowerCase().includes("not") || message.toLowerCase().includes("published")) {
       redirect("/results/unavailable");

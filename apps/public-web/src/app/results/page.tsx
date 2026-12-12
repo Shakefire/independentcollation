@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { fetchPublishedElections } from "@/lib/public-api";
+import { rethrowNextRedirect } from "@/lib/redirect";
 
 export default async function ResultsIndexPage() {
   try {
@@ -7,7 +8,8 @@ export default async function ResultsIndexPage() {
     const election = list.items[0];
     if (!election) redirect("/results/unavailable");
     redirect(`/results/${election.id}`);
-  } catch {
+  } catch (error) {
+    rethrowNextRedirect(error);
     redirect("/results/unavailable");
   }
 }
