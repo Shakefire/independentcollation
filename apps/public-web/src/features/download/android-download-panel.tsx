@@ -150,7 +150,15 @@ export function AndroidDownloadPanel({
       }
 
       if (received === 0) throw new Error("The downloaded file was empty.");
-      const blob = new Blob(chunks, {
+      // Copy into one ArrayBuffer-backed view. Stream chunks are
+      // Uint8Array<ArrayBufferLike>, which the DOM Blob constructor rejects.
+      const fileBytes = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        fileBytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      const blob = new Blob([fileBytes], {
         type: "application/vnd.android.package-archive",
       });
       const url = URL.createObjectURL(blob);
