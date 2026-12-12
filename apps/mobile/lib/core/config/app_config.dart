@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class AppConfig {
   const AppConfig({
     required this.environment,
@@ -32,8 +34,12 @@ class AppConfig {
         publicPortalUrl: publicPortalUrl,
       );
     }
-    if (environment == 'production') {
-      throw StateError('API_BASE_URL is required when APP_ENV is production.');
+    if (environment == 'production' || kReleaseMode) {
+      return AppConfig(
+        environment: 'production',
+        apiBaseUrl: 'https://erms-api-production.hassankabeer8935.workers.dev',
+        publicPortalUrl: publicPortalUrl,
+      );
     }
     return AppConfig(
       environment: 'development',

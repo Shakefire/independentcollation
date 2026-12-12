@@ -121,6 +121,13 @@ class _OfficerDashboardPageState extends State<OfficerDashboardPage> {
         if (store.catalogLoading && election == null && closed == null) ...[
           const SizedBox(height: 24),
           Center(child: CircularProgressIndicator()),
+        ] else if (store.catalogError != null && election == null && closed == null) ...[
+          const SectionLabel('RESULTS UNAVAILABLE'),
+          const SizedBox(height: 12),
+          Text(
+            store.catalogError!,
+            style: const TextStyle(color: AppColors.error, height: 1.45),
+          ),
         ] else if (election == null && closed == null) ...[
           const SectionLabel('NO ACTIVE ELECTION'),
           const SizedBox(height: 12),

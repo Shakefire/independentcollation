@@ -16,8 +16,8 @@ void main() {
       'https://api.example.com',
     );
     expect(
-      () => AppConfig.resolve(environment: 'production', configuredUrl: ''),
-      throwsStateError,
+      AppConfig.resolve(environment: 'production', configuredUrl: '').apiBaseUrl,
+      'https://erms-api-production.hassankabeer8935.workers.dev',
     );
   });
 }
