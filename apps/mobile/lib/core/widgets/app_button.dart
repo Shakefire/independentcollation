@@ -35,6 +35,9 @@ class AppButton extends StatelessWidget {
     }
     return FilledButton(
       onPressed: enabled ? onPressed : null,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(double.infinity, 52),
+      ),
       child: _label(),
     );
   }

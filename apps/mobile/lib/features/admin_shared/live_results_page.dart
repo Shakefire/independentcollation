@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/verified_evidence_section.dart';
 import '../../core/widgets/empty_view.dart';
 import '../../shared/models/auth_session.dart';
 import '../state_admin/widgets/state_admin_widgets.dart';
@@ -465,6 +466,13 @@ class _LiveResultDetailPageState extends State<LiveResultDetailPage> {
                 const SectionLabel('SUBMITTED BY'),
                 const SizedBox(height: 8),
                 _detailRow('Officer name', row.officerName),
+                const SizedBox(height: 16),
+                const SectionLabel('EVIDENCE'),
+                const SizedBox(height: 8),
+                VerifiedEvidenceSection(
+                  api: widget.api,
+                  submissionId: widget.submissionId,
+                ),
               ],
             ),
     );

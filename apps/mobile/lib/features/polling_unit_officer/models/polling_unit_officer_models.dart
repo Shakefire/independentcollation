@@ -45,6 +45,12 @@ extension OfficerSubmissionStatusX on OfficerSubmissionStatus {
     OfficerSubmissionStatus.blocked => 'rejected',
     OfficerSubmissionStatus.needsAttention => 'needs_attention',
   };
+
+  /// Stored records. Opening these must show the saved submission, not a new
+  /// evidence-entry form.
+  bool get opensStoredSubmissionDetail =>
+      this == OfficerSubmissionStatus.submitted ||
+      this == OfficerSubmissionStatus.complete;
 }
 
 class ContestParty {

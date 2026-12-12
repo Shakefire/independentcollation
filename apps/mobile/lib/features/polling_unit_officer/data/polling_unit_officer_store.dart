@@ -21,7 +21,7 @@ class PollingUnitOfficerStore extends ChangeNotifier {
 
   static final PollingUnitOfficerStore instance = PollingUnitOfficerStore._();
 
-  static const String appVersion = '1.0.1';
+  static const String appVersion = '1.0.2';
 
   /// Application-configured attachment limits (aligned with backend evidence policy).
   static const int maxImageBytes = 8 * 1024 * 1024;

@@ -9,7 +9,10 @@ import '../../state_admin/widgets/state_admin_widgets.dart';
 import '../data/polling_unit_officer_store.dart';
 
 class SelectElectionPage extends StatefulWidget {
-  const SelectElectionPage({super.key});
+  const SelectElectionPage({super.key, this.loadCatalog});
+
+  /// When set, tests can skip the network catalog refresh.
+  final Future<void> Function()? loadCatalog;
 
   @override
   State<SelectElectionPage> createState() => _SelectElectionPageState();
@@ -30,7 +33,12 @@ class _SelectElectionPageState extends State<SelectElectionPage> {
       _loading = true;
       _error = null;
     });
-    await PollingUnitOfficerStore.instance.refreshEligibleCatalog();
+    final load = widget.loadCatalog;
+    if (load != null) {
+      await load();
+    } else {
+      await PollingUnitOfficerStore.instance.refreshEligibleCatalog();
+    }
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -126,14 +134,20 @@ class _SelectElectionPageState extends State<SelectElectionPage> {
                               ),
                             ),
                             const SizedBox(height: 14),
-                            AppButton(
-                              label: available ? 'Select Election' : 'Unavailable',
-                              variant: available
-                                  ? AppButtonVariant.primary
-                                  : AppButtonVariant.secondary,
-                              onPressed: available
-                                  ? () => Navigator.of(context).pop(election.id)
-                                  : null,
+                            Semantics(
+                              button: true,
+                              label: available
+                                  ? 'Select Election ${election.name}'
+                                  : 'Unavailable ${election.name}',
+                              child: AppButton(
+                                label: available ? 'Select Election' : 'Unavailable',
+                                variant: available
+                                    ? AppButtonVariant.primary
+                                    : AppButtonVariant.secondary,
+                                onPressed: available
+                                    ? () => Navigator.of(context).pop(election.id)
+                                    : null,
+                              ),
                             ),
                           ],
                         ),

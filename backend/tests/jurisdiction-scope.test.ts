@@ -8,7 +8,7 @@ function actor(partial: Partial<AuthUser> & { roles: AuthUser["roles"] }): AuthU
     id: partial.id ?? "u1",
     fullName: partial.fullName ?? "User",
     email: partial.email ?? "u@example.com",
-    accountStatus: partial.accountStatus ?? "ACTIVE",
+    accountStatus: partial.accountStatus ?? "active",
     roles: partial.roles,
     loginId: partial.loginId ?? null,
     mustChangePassword: false,

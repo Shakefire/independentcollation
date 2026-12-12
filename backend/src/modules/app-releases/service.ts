@@ -13,8 +13,9 @@ async function getReleaseObject(
   env: Env,
   key: string,
 ): Promise<R2ObjectBody | null> {
-  if (env.RELEASES_BUCKET) {
-    const fromReleases = await env.RELEASES_BUCKET.get(key);
+  const releases = (env as Env & { RELEASES_BUCKET?: R2Bucket }).RELEASES_BUCKET;
+  if (releases) {
+    const fromReleases = await releases.get(key);
     if (fromReleases) return fromReleases;
   }
   if (env.EVIDENCE_BUCKET) {

@@ -332,10 +332,20 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
                         color: AppColors.textMuted,
                       ),
                     ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Confirmed on server — open from synced device copy when available.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  const SizedBox(height: 12),
+                  AppButton(
+                    label: 'View Details',
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SubmissionDetailPage(
+                            serverSubmissionId: item.id,
+                          ),
+                        ),
+                      );
+                      if (mounted) setState(() {});
+                    },
                   ),
                 ],
               ),
@@ -410,7 +420,7 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
                     label: actionLabel,
                     variant: AppButtonVariant.secondary,
                     onPressed: () async {
-                      if (draft.status == OfficerSubmissionStatus.submitted) {
+                      if (draft.status.opensStoredSubmissionDetail) {
                         await Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) =>

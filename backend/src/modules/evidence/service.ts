@@ -16,6 +16,7 @@ import {
   submissionEvidence,
 } from "../../db/schema";
 import { AppError } from "../../shared/errors";
+import { normalizeUploadedPartEtag } from "./etag";
 import { requireSessionSecret } from "../../shared/types";
 import { hashToken, randomToken } from "../../shared/security/token-generation";
 import { recordAuditEvent } from "../audit/service";
@@ -747,7 +748,7 @@ export async function completeUpload(
         partNumber: part.partNumber,
         // Presigned S3/R2 PUTs return a quoted ETag. The R2 binding complete()
         // call expects the bare value.
-        etag: part.etag.trim().replace(/^W\//i, "").replace(/"/g, ""),
+        etag: normalizeUploadedPartEtag(part.etag),
       }));
     try {
       await multipart.complete(uploadedParts);

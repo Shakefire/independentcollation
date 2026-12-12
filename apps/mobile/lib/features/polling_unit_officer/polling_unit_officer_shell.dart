@@ -205,18 +205,13 @@ class _PollingUnitOfficerShellState extends State<PollingUnitOfficerShell> {
   Future<void> continueDraft(String draftId) async {
     final draft = PollingUnitOfficerStore.instance.draftById(draftId);
     if (draft == null) return;
-    if (draft.status == OfficerSubmissionStatus.submitted) {
-      await OfficerSystemDialogs.showSubmissionLocked(
-        context,
-        reference: draft.submissionReference ?? draftId,
-        onViewSubmission: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => SubmissionDetailPage(draftId: draftId),
-            ),
-          );
-        },
+    if (draft.status.opensStoredSubmissionDetail) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SubmissionDetailPage(draftId: draftId),
+        ),
       );
+      if (mounted) setState(() => _refresh++);
       return;
     }
     if (draft.status == OfficerSubmissionStatus.submitting) {

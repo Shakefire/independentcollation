@@ -7,7 +7,6 @@
     "allowJs": true,
     "noEmit": true,
     "verbatimModuleSyntax": false,
-    "verbatimModuleSyntax": false,
     "incremental": true,
     "module": "ESNext",
     "moduleResolution": "bundler",

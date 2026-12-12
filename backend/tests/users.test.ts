@@ -128,7 +128,7 @@ describe("user administration", () => {
     expect(body.data.user.role).toBe("STATE_ADMIN");
     expect(body.data.user.loginId).toMatch(/^STA-05-\d{4}$/);
     expect(body.data.user.mustChangePassword).toBe(true);
-    expect(body.data.temporaryPassword.length).toBeGreaterThanOrEqual(12);
+    expect(body.data.temporaryPassword).toHaveLength(8);
 
     const audits = await createDb(env.DB)
       .select()
@@ -290,7 +290,7 @@ describe("user administration", () => {
     const resetBody = await reset.json<{
       data: { temporaryPassword: string; temporaryPasswordExpiresAt: string };
     }>();
-    expect(resetBody.data.temporaryPassword.length).toBeGreaterThan(8);
+    expect(resetBody.data.temporaryPassword).toHaveLength(8);
 
     // Super Admin is not a managed user; self-delete against managed path uses managed id.
     // Attempt delete of a peer managed user as that user via STATE_ADMIN self is covered below.

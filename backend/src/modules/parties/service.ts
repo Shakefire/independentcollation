@@ -452,7 +452,12 @@ export async function materializeMissingPartyLogos(
   for (const row of rows) {
     try {
       const bytes = generateMonogramPng(row.acronym);
-      const saved = await putPartyLogoObject(env.EVIDENCE_BUCKET, row.id, bytes, actorUserId);
+      const saved = await putPartyLogoObject(
+        env.EVIDENCE_BUCKET,
+        row.id,
+        bytes,
+        actorUserId ?? "system",
+      );
       const now = new Date().toISOString();
       await createDb(env.DB)
         .update(politicalParties)

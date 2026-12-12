@@ -346,6 +346,10 @@ class ApiClient {
     return _sendData('GET', '/api/v1/evidence/submissions/$submissionId');
   }
 
+  Future<Map<String, Object?>> authorizeEvidenceDownload(String evidenceId) {
+    return _sendData('GET', '/api/v1/evidence/$evidenceId/download');
+  }
+
   /// Direct client→R2 PUT (or any absolute URL). Never routes through the Worker.
   Future<http.Response> putBytes({
     required Uri url,
