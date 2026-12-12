@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminApi, adminErrorMessage } from "@/lib/admin-api";
+import { formatCoverageLabel } from "@/lib/coverage";
 import { ErrorState } from "@/components/ui/error-state";
 import { PageLoading } from "@/components/ui/loading";
 
@@ -190,7 +191,12 @@ export function CollationPage() {
               </div>
               <div>
                 <dt className="text-sm text-muted">Coverage</dt>
-                <dd className="font-semibold">{summary.coverage.coveragePercent}%</dd>
+                <dd className="font-semibold">
+                  {formatCoverageLabel(
+                    summary.coverage.coveragePercent,
+                    summary.coverage.submittedPollingUnits,
+                  )}
+                </dd>
               </div>
             </dl>
           </section>

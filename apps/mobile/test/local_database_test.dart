@@ -8,9 +8,9 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  test('creates the local database at schema v2', () async {
+  test('creates the local database at schema v3', () async {
     final database = await LocalDatabase.open(path: inMemoryDatabasePath);
-    expect(await database.meta('schema_version'), '2');
+    expect(await database.meta('schema_version'), '3');
     await database.close();
   });
 }

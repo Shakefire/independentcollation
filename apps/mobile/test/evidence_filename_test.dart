@@ -36,6 +36,7 @@ ResultDraft _draft() {
     contest: 'Governor',
     contestId: 'ct-1',
     pollingUnitId: 'pu1',
+    ownerUserId: 'u1',
     updatedAt: DateTime.utc(2026, 12, 7, 10),
   );
 }

@@ -1,4 +1,5 @@
 import { formatNumber } from "@/lib/format";
+import { formatCoverageLabel } from "@/lib/coverage";
 
 export function BarChart({
   items,
@@ -87,14 +88,16 @@ export function CoverageMeter({
   submitted: number;
   expected: number;
 }) {
-  const percent = expected === 0 ? 0 : Math.round((submitted / expected) * 100);
+  const raw = expected === 0 ? 0 : (submitted / expected) * 100;
+  const percent = Math.round(raw * 10) / 10;
+  const label = formatCoverageLabel(percent, submitted);
   return (
     <div>
       <div className="mb-2 flex items-end justify-between gap-3">
         <p className="text-2xl font-semibold text-ink">
           {formatNumber(submitted)} / {formatNumber(expected)}
         </p>
-        <p className="text-sm text-muted">{percent}% reported</p>
+        <p className="text-sm text-muted">{label} reported</p>
       </div>
       <div className="h-3 rounded bg-[#f3f4f6]">
         <div className="h-3 rounded bg-pine" style={{ width: `${percent}%` }} />

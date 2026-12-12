@@ -59,8 +59,9 @@ void main() {
 
     expect(find.textContaining('Central Primary School'), findsWidgets);
     expect(find.textContaining('MY ASSIGNED POLLING UNIT'), findsWidgets);
-    // Without a live eligible-election catalog, the CTA stays hidden.
-    expect(find.textContaining('NO ACTIVE ELECTION'), findsWidgets);
+    // A failed catalog request is not the same as an empty election list.
+    expect(find.textContaining('RESULTS UNAVAILABLE'), findsWidgets);
+    expect(find.textContaining('NO ACTIVE ELECTION'), findsNothing);
     expect(find.text('Home'), findsWidgets);
     expect(find.text('Submissions'), findsWidgets);
     expect(find.text('Sync'), findsWidgets);

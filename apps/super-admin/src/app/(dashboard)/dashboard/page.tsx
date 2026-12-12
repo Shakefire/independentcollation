@@ -13,6 +13,7 @@ import { PageLoading } from "@/components/ui/loading";
 import { SelectField } from "@/components/ui/select-field";
 import { StatCard } from "@/components/ui/stat-card";
 import { adminApi, adminErrorMessage } from "@/lib/admin-api";
+import { formatCoverageLabel } from "@/lib/coverage";
 import { formatDateTime, formatNumber } from "@/lib/format";
 
 type DashboardOverview = {
@@ -154,7 +155,13 @@ export default function DashboardPage() {
                 />
               </div>
               <p className="mt-3 text-sm text-ink">
-                Coverage: <strong>{overview.submissions.coveragePercent}%</strong>
+                Coverage:{" "}
+                <strong>
+                  {formatCoverageLabel(
+                    overview.submissions.coveragePercent,
+                    overview.submissions.total,
+                  )}
+                </strong>
               </p>
             </div>
             <div className="border border-line p-4">
