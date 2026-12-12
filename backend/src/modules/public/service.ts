@@ -11,6 +11,7 @@ import type {
 } from "@election/api-contracts";
 import { AppError } from "../../shared/errors";
 import { KNOWN_REGIONS } from "../elections/coverage";
+import { buildNationalChildren, loadRegionDirectory, type RegionDirectory } from "./directory-rollup";
 import {
   countActiveSubmissions,
   expectedPollingUnitsForElection,
@@ -487,14 +488,44 @@ async function aggregatePartyVotes(
   };
 }
 
+async function publishedCountsByRegion(
+  database: D1Database,
+  electionId: string,
+  contestId: string,
+): Promise<Map<string, number>> {
+  const listed = await database
+    .prepare(
+      `SELECT s.region_id AS regionId, COUNT(DISTINCT rs.polling_unit_id) AS publishedPollingUnits
+       FROM result_submissions rs
+       JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+       JOIN geo_wards w ON w.id = pu.ward_id
+       JOIN geo_lgas l ON l.id = w.lga_id
+       JOIN geo_states s ON s.id = l.state_id
+       WHERE rs.election_id = ? AND rs.contest_id = ?
+         AND rs.status IN ('SUBMITTED', 'CORRECTED')
+       GROUP BY s.region_id`,
+    )
+    .bind(electionId, contestId)
+    .all<{ regionId: string; publishedPollingUnits: number }>();
+  return new Map(
+    (listed.results ?? []).map((row) => [row.regionId, Number(row.publishedPollingUnits)]),
+  );
+}
+
 async function listChildren(
   database: D1Database,
   electionId: string,
   contestId: string,
   location: LocationQuery,
   expectedNational: number,
+  directory?: RegionDirectory | null,
 ): Promise<PublicGeoChild[]> {
   if (location.level === "polling_unit") return [];
+
+  if (location.level === "national" && directory) {
+    const published = await publishedCountsByRegion(database, electionId, contestId);
+    return buildNationalChildren(directory, published);
+  }
 
   if (location.level === "national") {
     const rows = await database
@@ -670,6 +701,7 @@ export async function getPublicAggregate(
   electionId: string,
   contestId: string,
   location: LocationQuery,
+  options?: { edgeCache?: boolean },
 ): Promise<PublicAggregateResult & { cacheControl: string }> {
   const { publication, election, contest } = await requirePublishedContest(
     database,
@@ -696,7 +728,29 @@ export async function getPublicAggregate(
 
   const label = await resolveLocationLabel(database, location);
   const { parties, stats } = await aggregatePartyVotes(database, electionId, contestId, location);
-  const expected = await expectedPollingUnitsForElection(database, electionId);
+  const coverageRow =
+    location.level === "national"
+      ? await database
+          .prepare(
+            `SELECT e.coverage_level AS coverageLevel,
+                    (SELECT COUNT(*) FROM election_coverage_items i WHERE i.election_id = e.id) AS itemCount
+             FROM elections e WHERE e.id = ?`,
+          )
+          .bind(electionId)
+          .first<{ coverageLevel: string; itemCount: number }>()
+      : null;
+  const usesNationalDirectory =
+    location.level === "national" &&
+    (coverageRow?.coverageLevel === "national" || Number(coverageRow?.itemCount ?? 0) === 0);
+  const nationalDirectory = usesNationalDirectory
+    ? await loadRegionDirectory(database, { edgeCache: options?.edgeCache })
+    : null;
+  const expected = nationalDirectory
+    ? {
+        expected: nationalDirectory.total,
+        note: "Election coverage is national (or empty items). Expected PUs = all polling units.",
+      }
+    : await expectedPollingUnitsForElection(database, electionId);
   const publishedCount = await countActiveSubmissions(database, electionId, contestId, {
     regionId: location.regionId,
     stateId: location.stateId,
@@ -771,6 +825,7 @@ export async function getPublicAggregate(
     contestId,
     location,
     scopedExpected,
+    nationalDirectory,
   );
 
   let pollingUnitResult: PublicAggregateResult["pollingUnitResult"] = null;

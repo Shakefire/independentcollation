@@ -1,9 +1,11 @@
 import { Hono } from "hono";
+import { coalesce, readMemory, writeMemory } from "../../shared/coalesce";
 import { AppError } from "../../shared/errors";
 import { ok } from "../../shared/responses";
 import type { AppVariables } from "../../shared/types";
 import { parseOrThrow, parseQuery } from "../../shared/validation";
 import { getPartyLogoBytes } from "../parties/service";
+import { getActivePublication } from "../publication/service";
 import {
   getLatestAndroidApkObject,
   readLatestAndroidManifest,
@@ -81,8 +83,47 @@ publicRoutes.get("/elections/:electionId/contests/:contestId/results", async (c)
     wardId: c.req.query("wardId") ?? undefined,
     pollingUnitId: c.req.query("pollingUnitId") ?? undefined,
   });
-  const data = await getPublicAggregate(c.env.DB, params.electionId, params.contestId, query);
+  const edgeCache = c.env.ENVIRONMENT === "production";
+  let cacheState: "hit" | "miss" = "miss";
+  const data = edgeCache
+    ? await (async () => {
+        const publication = await getActivePublication(
+          c.env.DB,
+          params.electionId,
+          params.contestId,
+        );
+        const key = [
+          "public-results",
+          params.electionId,
+          params.contestId,
+          query.level,
+          query.regionId ?? "",
+          query.stateId ?? "",
+          query.lgaId ?? "",
+          query.wardId ?? "",
+          query.pollingUnitId ?? "",
+          publication?.updatedAt ?? "unpublished",
+        ].join("|");
+        const hit = readMemory<Awaited<ReturnType<typeof getPublicAggregate>>>(key);
+        if (hit) {
+          cacheState = "hit";
+          return hit;
+        }
+        return coalesce(key, async () => {
+          const fresh = await getPublicAggregate(
+            c.env.DB,
+            params.electionId,
+            params.contestId,
+            query,
+            { edgeCache: true },
+          );
+          writeMemory(key, fresh, 30_000);
+          return fresh;
+        });
+      })()
+    : await getPublicAggregate(c.env.DB, params.electionId, params.contestId, query);
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
+  c.header("x-cache", cacheState);
   return ok(c, data);
 });
 

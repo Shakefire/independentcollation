@@ -29,9 +29,11 @@ export const errorHandler: ErrorHandler<{ Bindings: Env; Variables: AppVariables
     );
   }
 
+  const thrown = error instanceof Error ? error : new Error(String(error));
   logger.error("unhandled_error", {
     requestId,
-    message: c.env.ENVIRONMENT === "production" ? "internal" : error.message,
+    errorName: thrown.name,
+    errorMessage: thrown.message.slice(0, 400),
   });
 
   return fail(c, 500, "INTERNAL", "Something went wrong.");
