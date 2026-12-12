@@ -740,12 +740,21 @@ export async function completeUpload(
       session.storageKey,
       session.multipartUploadId,
     );
-    await multipart.complete(
-      parts
-        .slice()
-        .sort((a, b) => a.partNumber - b.partNumber)
-        .map((p) => ({ partNumber: p.partNumber, etag: p.etag })),
-    );
+    const uploadedParts = parts
+      .slice()
+      .sort((a, b) => a.partNumber - b.partNumber)
+      .map((part) => ({
+        partNumber: part.partNumber,
+        // Presigned S3/R2 PUTs return a quoted ETag. The R2 binding complete()
+        // call expects the bare value.
+        etag: part.etag.trim().replace(/^W\//i, "").replace(/"/g, ""),
+      }));
+    try {
+      await multipart.complete(uploadedParts);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not finish the multipart upload.";
+      throw new AppError(400, "UPLOAD_COMPLETE_FAILED", message.slice(0, 300));
+    }
   }
 
   const head = await headEvidenceObject(env.EVIDENCE_BUCKET, session.storageKey);
