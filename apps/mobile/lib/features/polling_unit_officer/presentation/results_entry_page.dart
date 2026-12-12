@@ -352,7 +352,7 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
   }) async {
     final draft = _draft;
     if (draft == null || _saving) return false;
-    if (draft.status == OfficerSubmissionStatus.submitted) {
+    if (draft.isServerConfirmed) {
       showAppToast(
         context,
         message: 'Submitted results cannot be edited.',

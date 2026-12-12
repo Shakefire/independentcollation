@@ -157,6 +157,8 @@ class PollingUnitOfficerStore extends ChangeNotifier {
       if (elections.isEmpty) {
         _catalogError =
             'No open election is available for your assigned polling unit.';
+      } else {
+        await _reconcileServerSubmissions(api);
       }
     } catch (error) {
       elections.clear();
@@ -460,20 +462,147 @@ class PollingUnitOfficerStore extends ChangeNotifier {
   int get availableContestCount => availableContests.length;
 
   int get submittedContestCount {
-    final contests = availableContests;
-    var count = 0;
     final election = openElection;
     if (election == null) return 0;
-    for (final contest in contests) {
-      if (confirmedSubmissionFor(
-            electionId: election.id,
-            contest: contest,
-          ) !=
-          null) {
-        count++;
+    final details = election.contestDetails;
+    if (details.isEmpty) {
+      var count = 0;
+      for (final contest in availableContests) {
+        if (confirmedSubmissionFor(
+              electionId: election.id,
+              contest: contest,
+            ) !=
+            null) {
+          count++;
+        }
       }
+      return count;
+    }
+    var count = 0;
+    for (final contest in details) {
+      final local = confirmedSubmissionFor(
+        electionId: election.id,
+        contest: contest.name,
+        contestId: contest.id,
+      );
+      if (contest.alreadySubmitted || local != null) count++;
     }
     return count;
+  }
+
+  /// Copies each server-accepted result onto this device so progress, history,
+  /// and sync all follow the submission the API already holds.
+  Future<void> _reconcileServerSubmissions(ApiClient api) async {
+    final user = _user;
+    if (user == null) return;
+    await ensureLoaded();
+    final pollingUnitId = assignedPollingUnitId;
+    if (pollingUnitId.isEmpty) return;
+    var changed = false;
+    for (final election in elections) {
+      for (final contest in election.contestDetails) {
+        final submissionId = contest.existingSubmissionId;
+        if (!contest.alreadySubmitted || submissionId == null || submissionId.isEmpty) {
+          continue;
+        }
+        Map<String, Object?> remote;
+        try {
+          remote = await api.getSubmission(submissionId);
+        } catch (_) {
+          continue;
+        }
+        if ('${remote['status'] ?? ''}'.toUpperCase() == 'DELETED') continue;
+        final index = drafts.indexWhere(
+          (item) =>
+              item.ownerUserId == user.id &&
+              item.pollingUnitId == pollingUnitId &&
+              item.electionId == election.id &&
+              (item.serverSubmissionId == submissionId ||
+                  item.contestId == contest.id ||
+                  (item.contestId == null && item.contest == contest.name)),
+        );
+        if (index >= 0 &&
+            drafts[index].status == OfficerSubmissionStatus.submitting) {
+          continue;
+        }
+        final draft = index >= 0
+            ? drafts[index]
+            : ResultDraft(
+                id: 'server-$submissionId',
+                ownerUserId: user.id,
+                electionId: election.id,
+                contest: contest.name,
+                pollingUnitId: pollingUnitId,
+                updatedAt: DateTime.now().toUtc(),
+              );
+        _applyServerSnapshot(draft, election, contest, remote);
+        if (index >= 0) {
+          drafts[index] = draft;
+        } else {
+          drafts.insert(0, draft);
+        }
+        changed = true;
+      }
+    }
+    if (changed) await _persist();
+  }
+
+  void _applyServerSnapshot(
+    ResultDraft draft,
+    OfficerElection election,
+    OfficerContest contest,
+    Map<String, Object?> remote,
+  ) {
+    int? asInt(Object? value) {
+      if (value is num) return value.toInt();
+      return int.tryParse('${value ?? ''}');
+    }
+
+    draft.electionId = election.id;
+    draft.electionName = election.name;
+    draft.contest = contest.name;
+    draft.contestId = contest.id;
+    draft.serverSubmissionId = contest.existingSubmissionId;
+    final reference = remote['submissionReference']?.toString();
+    if (reference != null && reference.isNotEmpty) {
+      draft.submissionReference = reference;
+    }
+    final submittedAt = DateTime.tryParse('${remote['submittedAt'] ?? ''}');
+    if (submittedAt != null) draft.serverSubmittedAt = submittedAt;
+    final stats = remote['voterStatistics'];
+    if (stats is Map) {
+      draft.registeredVoters = asInt(stats['registeredVoters']);
+      draft.accreditedVoters = asInt(stats['accreditedVoters']);
+      draft.ballotPapersIssued = asInt(stats['ballotPapersIssued']);
+      draft.unusedBallotPapers = asInt(stats['unusedBallotPapers']);
+      draft.spoiltBallotPapers = asInt(stats['spoiltBallotPapers']);
+      draft.rejectedBallots = asInt(stats['rejectedBallots']);
+    }
+    final votes = remote['partyVotes'];
+    if (votes is List) {
+      draft.partyVotes.clear();
+      for (final row in votes) {
+        if (row is! Map) continue;
+        final partyId = row['partyId']?.toString() ?? '';
+        if (partyId.isEmpty) continue;
+        draft.partyVotes[partyId] = asInt(row['votes']) ?? 0;
+      }
+    }
+    final verified =
+        remote['evidenceVerified'] == true || remote['evidenceStatus'] == 'COMPLETE';
+    final evidenceRequired = remote['evidenceRequired'] != false;
+    draft.status = verified
+        ? OfficerSubmissionStatus.complete
+        : evidenceRequired
+            ? OfficerSubmissionStatus.resultAcceptedPendingEvidence
+            : OfficerSubmissionStatus.submitted;
+        draft.lastError = null;
+        draft.updatedAt = draft.serverSubmittedAt ?? DateTime.now().toUtc();
+        final confirmedAt = draft.serverSubmittedAt ?? DateTime.now().toUtc();
+        if (lastSuccessfulSyncAt == null ||
+            confirmedAt.isAfter(lastSuccessfulSyncAt!)) {
+          lastSuccessfulSyncAt = confirmedAt;
+        }
   }
 
   int get outstandingContestCount =>
@@ -495,9 +624,8 @@ class PollingUnitOfficerStore extends ChangeNotifier {
       .where((item) => item.status == OfficerSubmissionStatus.failed)
       .length;
 
-  int get submittedCount => ownedDrafts
-      .where((item) => item.status == OfficerSubmissionStatus.submitted)
-      .length;
+  int get submittedCount =>
+      ownedDrafts.where((item) => item.isServerConfirmed).length;
 
   List<ResultDraft> get pendingSyncItems => ownedDrafts
       .where((item) => item.status == OfficerSubmissionStatus.pendingSync)
@@ -652,10 +780,8 @@ class PollingUnitOfficerStore extends ChangeNotifier {
     }
     draft.ownerUserId = user.id;
     draft.updatedAt = DateTime.now().toUtc();
-    if (draft.status == OfficerSubmissionStatus.submitted) {
-      return;
-    }
-    if (draft.status != OfficerSubmissionStatus.submitting &&
+    if (!draft.isServerConfirmed &&
+        draft.status != OfficerSubmissionStatus.submitting &&
         draft.status != OfficerSubmissionStatus.pendingSync &&
         draft.status != OfficerSubmissionStatus.failed) {
       draft.status = OfficerSubmissionStatus.draft;

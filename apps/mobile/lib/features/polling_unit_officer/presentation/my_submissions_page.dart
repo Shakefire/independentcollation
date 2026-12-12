@@ -15,6 +15,8 @@ class _ServerSubmissionListItem {
     required this.id,
     required this.reference,
     required this.status,
+    required this.electionId,
+    required this.contestId,
     required this.electionName,
     required this.contestName,
     required this.submittedAt,
@@ -23,6 +25,8 @@ class _ServerSubmissionListItem {
   final String id;
   final String reference;
   final String status;
+  final String electionId;
+  final String contestId;
   final String electionName;
   final String contestName;
   final DateTime? submittedAt;
@@ -54,7 +58,19 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
   @override
   void initState() {
     super.initState();
+    PollingUnitOfficerStore.instance.addListener(_onStoreChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    PollingUnitOfficerStore.instance.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (!mounted) return;
+    _mergeServerSubmissions();
   }
 
   Future<void> _load() async {
@@ -81,31 +97,46 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
             row['submissionReference']?.toString() ?? row['reference']?.toString() ?? id;
         final status = row['status']?.toString() ?? '';
         final statusKey = status.toLowerCase();
-        if (statusKey == 'draft' || statusKey == 'saved') continue;
-        final linkedLocally = store.ownedDrafts.any((draft) {
-          if (draft.serverSubmissionId == id) return true;
-          if (draft.submissionReference != null &&
-              draft.submissionReference == reference) {
-            return true;
-          }
-          if (draft.status == OfficerSubmissionStatus.draft) return false;
-          return draft.id == id;
-        });
-        if (linkedLocally) continue;
+        if (statusKey == 'draft' || statusKey == 'saved' || statusKey == 'deleted') {
+          continue;
+        }
         final election = row['election'];
         final contest = row['contest'];
+        final electionId = row['electionId']?.toString() ??
+            (election is Map ? election['id']?.toString() ?? '' : '');
+        final contestId = row['contestId']?.toString() ??
+            (contest is Map ? contest['id']?.toString() ?? '' : '');
         final electionName = election is Map
             ? election['name']?.toString() ?? ''
             : row['electionName']?.toString() ?? '';
         final contestName = contest is Map
             ? contest['name']?.toString() ?? ''
             : row['contestName']?.toString() ?? '';
+        final linkedLocally = store.ownedDrafts.any((draft) {
+          if (draft.serverSubmissionId == id) return true;
+          if (draft.submissionReference != null &&
+              draft.submissionReference == reference) {
+            return true;
+          }
+          if (electionId.isNotEmpty &&
+              contestId.isNotEmpty &&
+              draft.electionId == electionId &&
+              draft.contestId == contestId &&
+              draft.isServerConfirmed) {
+            return true;
+          }
+          if (draft.status == OfficerSubmissionStatus.draft) return false;
+          return draft.id == id;
+        });
+        if (linkedLocally) continue;
         final submittedAtRaw = row['submittedAt']?.toString();
         merged.add(
           _ServerSubmissionListItem(
             id: id,
             reference: reference,
             status: status,
+            electionId: electionId,
+            contestId: contestId,
             electionName: electionName.isNotEmpty ? electionName : 'Election',
             contestName: contestName.isNotEmpty ? contestName : 'Contest',
             submittedAt:
