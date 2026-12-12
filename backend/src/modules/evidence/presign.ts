@@ -99,10 +99,7 @@ export async function presignPutObject(
     new Request(url.toString(), { method: "PUT", headers }),
     { aws: { signQuery: true } },
   );
-  return {
-    url: signed.url,
-    headers: { "content-type": input.contentType },
-  };
+  return { url: signed.url, headers };
 }
 
 export async function presignUploadPart(

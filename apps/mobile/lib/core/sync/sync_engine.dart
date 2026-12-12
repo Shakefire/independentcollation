@@ -495,6 +495,20 @@ class SyncEngine {
       return;
     }
 
+    if (error.code == 'VERIFICATION_TIMEOUT') {
+      op.state = SyncOperationState.waitingRetry;
+      op.nextRetryAt = DateTime.now().toUtc().add(const Duration(seconds: 20));
+      await repository.updateOperation(op);
+      if (submission != null) {
+        submission.localStatus = LocalSubmissionStatus.verifyingEvidence;
+        submission.lastErrorCode = error.code;
+        submission.lastErrorDescription = error.message;
+        submission.updatedAt = DateTime.now().toUtc();
+        await repository.upsertSubmission(submission);
+      }
+      return;
+    }
+
     if (error.permanent) {
       op.state = SyncOperationState.failedPermanent;
       await repository.updateOperation(op);

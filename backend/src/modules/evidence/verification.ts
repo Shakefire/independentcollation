@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { createDb } from "../../db/client";
+import { AppError } from "../../shared/errors";
 import { evidenceVerificationJobs, submissionEvidence } from "../../db/schema";
 import { recordAuditEvent } from "../audit/service";
 import { normalizeChecksumHex, sha256Stream } from "./checksum";
@@ -67,14 +68,17 @@ export async function enqueueEvidenceVerification(
 export async function processEvidenceVerificationJob(
   env: Env,
   jobId: string,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; permanent?: boolean }> {
   const [job] = await createDb(env.DB)
     .select()
     .from(evidenceVerificationJobs)
     .where(eq(evidenceVerificationJobs.id, jobId))
     .limit(1);
-  if (!job) return { ok: false };
+  if (!job) return { ok: false, permanent: true };
   if (job.state === "SUCCEEDED") return { ok: true };
+  if (job.state === "FAILED" && isPermanentVerificationMessage(job.lastError)) {
+    return { ok: false, permanent: true };
+  }
 
   const now = new Date().toISOString();
   await createDb(env.DB)
@@ -93,7 +97,7 @@ export async function processEvidenceVerificationJob(
     .limit(1);
   if (!evidence) {
     await failJob(env, jobId, "Evidence row missing");
-    return { ok: false };
+    return { ok: false, permanent: true };
   }
 
   try {
@@ -218,8 +222,24 @@ export async function processEvidenceVerificationJob(
         // Non-fatal.
       }
     }
-    return { ok: false };
+    const permanent =
+      error instanceof AppError
+        ? error.code === "INVALID_EVIDENCE"
+        : isPermanentVerificationMessage(message);
+    return { ok: false, permanent };
   }
+}
+
+function isPermanentVerificationMessage(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return (
+    message.includes("checksum does not match") ||
+    message.includes("must be JPEG") ||
+    message.includes("must be MP4") ||
+    message.includes("must be PDF") ||
+    message.includes("too small to verify") ||
+    message.includes("Supporting documents must be")
+  );
 }
 
 async function failJob(env: Env, jobId: string, message: string): Promise<void> {
@@ -235,14 +255,14 @@ async function failJob(env: Env, jobId: string, message: string): Promise<void> 
     .where(eq(evidenceVerificationJobs.id, jobId));
 }
 
-/** Re-enqueue stuck PENDING/FAILED jobs with attempts under max (sweeper). */
+/** Re-enqueue stuck PENDING jobs (queue send failed). FAILED jobs are not hashed again. */
 export async function requeuePendingVerificationJobs(
   env: Env,
   limit = 25,
 ): Promise<number> {
   const rows = await env.DB.prepare(
     `SELECT id FROM evidence_verification_jobs
-     WHERE state IN ('PENDING', 'FAILED') AND attempts < 8
+     WHERE state = 'PENDING' AND attempts < 8
      ORDER BY created_at ASC
      LIMIT ?`,
   )
@@ -268,7 +288,7 @@ export async function handleEvidenceVerifyBatch(
   for (const message of batch.messages) {
     try {
       const result = await processEvidenceVerificationJob(env, message.body.jobId);
-      if (result.ok) message.ack();
+      if (result.ok || result.permanent) message.ack();
       else message.retry();
     } catch {
       message.retry();

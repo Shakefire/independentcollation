@@ -8,7 +8,7 @@ import type {
   EvidenceType,
   EvidenceUploadAuthorization,
 } from "@election/api-contracts";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { createDb } from "../../db/client";
 import {
   evidenceUploadSessions,
@@ -200,12 +200,149 @@ async function assertSessionOwnerToken(
   }
 }
 
+async function tryResumeActiveUpload(
+  env: Env,
+  actor: AuthUser,
+  input: CreateEvidenceUploadRequest,
+): Promise<EvidenceUploadAuthorization | null> {
+  const active = await env.DB.prepare(
+    `SELECT id, upload_status AS uploadStatus, uploaded_by_user_id AS uploadedByUserId
+     FROM submission_evidence
+     WHERE submission_id = ? AND evidence_type = ?
+       AND upload_status IN ('PENDING_UPLOAD','UPLOADED','VERIFYING','VERIFIED')
+     LIMIT 1`,
+  )
+    .bind(input.submissionId, input.evidenceType)
+    .first<{ id: string; uploadStatus: string; uploadedByUserId: string }>();
+  if (!active) return null;
+  if (active.uploadStatus === "VERIFYING" || active.uploadStatus === "VERIFIED") {
+    throw new AppError(
+      409,
+      "EVIDENCE_EXISTS",
+      `An active ${input.evidenceType} already exists for this submission.`,
+    );
+  }
+  if (active.uploadedByUserId !== actor.id) {
+    throw new AppError(
+      409,
+      "EVIDENCE_EXISTS",
+      `An active ${input.evidenceType} already exists for this submission.`,
+    );
+  }
+
+  const [session] = await createDb(env.DB)
+    .select()
+    .from(evidenceUploadSessions)
+    .where(eq(evidenceUploadSessions.evidenceId, active.id))
+    .orderBy(desc(evidenceUploadSessions.createdAt))
+    .limit(1);
+  if (!session || session.state === "ABORTED" || session.state === "FAILED" || session.state === "COMPLETED") {
+    throw new AppError(
+      409,
+      "EVIDENCE_EXISTS",
+      `An active ${input.evidenceType} already exists for this submission.`,
+    );
+  }
+
+  const declaredMime = input.declaredMimeType.trim().toLowerCase();
+  const checksum = input.expectedChecksumSha256
+    ? normalizeChecksumHex(input.expectedChecksumSha256)
+    : null;
+  if (
+    session.expectedSizeBytes !== input.expectedSizeBytes ||
+    session.declaredMimeType !== declaredMime ||
+    (session.expectedChecksumSha256 && checksum && session.expectedChecksumSha256 !== checksum)
+  ) {
+    throw new AppError(
+      409,
+      "CONFLICT",
+      "An upload is already in progress for a different file. Finish or abort that upload first.",
+    );
+  }
+
+  const cfg = getCategoryConfig(input.evidenceType);
+  const simulate = useBindingUploadSimulation(env);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + EVIDENCE_POLICY.uploadTtlMs).toISOString();
+  const expiresSeconds = Math.floor(EVIDENCE_POLICY.uploadTtlMs / 1000);
+  const uploadToken = randomToken(32);
+  const uploadTokenHash = await hashToken(uploadToken, requireSessionSecret(env));
+
+  let presignedPutUrl: string | null = null;
+  let putHeaders: Record<string, string> | null = null;
+  if (cfg.uploadMethod === "DIRECT") {
+    if (simulate) {
+      presignedPutUrl = `binding-simulate://evidence/${session.id}`;
+      putHeaders = {
+        "content-type": declaredMime,
+        "content-length": String(input.expectedSizeBytes),
+      };
+    } else {
+      const signed = await presignPutObject(requireR2S3Config(env), {
+        key: session.storageKey,
+        contentType: declaredMime,
+        expiresSeconds,
+        contentLength: input.expectedSizeBytes,
+      });
+      presignedPutUrl = signed.url;
+      putHeaders = signed.headers;
+    }
+  }
+
+  await createDb(env.DB)
+    .update(evidenceUploadSessions)
+    .set({
+      uploadTokenHash,
+      expiresAt,
+      state: session.bytesReceived > 0 || session.state === "IN_PROGRESS" ? "IN_PROGRESS" : "AUTHORIZED",
+      failureCode: null,
+      failureMessage: null,
+      updatedAt: nowIso,
+    })
+    .where(eq(evidenceUploadSessions.id, session.id));
+
+  await recordAuditEvent(env.DB, {
+    actorUserId: actor.id,
+    action: "evidence.upload_resumed",
+    resourceType: "submission_evidence",
+    resourceId: active.id,
+    outcome: "success",
+    detail: {
+      submissionId: input.submissionId,
+      evidenceType: input.evidenceType,
+      uploadId: session.id,
+      expectedSizeBytes: input.expectedSizeBytes,
+    },
+  });
+
+  return {
+    uploadId: session.id,
+    evidenceId: active.id,
+    evidenceType: input.evidenceType,
+    uploadMethod: cfg.uploadMethod,
+    storageKey: session.storageKey,
+    expiresAt,
+    maxBytes: cfg.maxBytes,
+    uploadToken,
+    contentUploadPath: null,
+    partUploadPathTemplate: null,
+    presignedPutUrl,
+    putHeaders,
+    multipartUploadId: session.multipartUploadId,
+    minPartBytes: cfg.uploadMethod === "MULTIPART" ? EVIDENCE_POLICY.multipart.minPartBytes : null,
+    maxPartBytes: cfg.uploadMethod === "MULTIPART" ? EVIDENCE_POLICY.multipart.maxPartBytes : null,
+    recommendedPartBytes:
+      cfg.uploadMethod === "MULTIPART" ? EVIDENCE_POLICY.multipart.recommendedPartBytes : null,
+    bindingUploadSimulation: simulate,
+  };
+}
+
 export async function createUploadAuthorization(
   env: Env,
   actor: AuthUser,
   input: CreateEvidenceUploadRequest,
 ): Promise<EvidenceUploadAuthorization> {
-  await assertUploadRateLimit(env.DB, actor.id);
   const submission = await loadSubmission(env.DB, input.submissionId);
   assertPuoOwnsSubmission(actor, submission);
 
@@ -227,6 +364,13 @@ export async function createUploadAuthorization(
     requireR2S3Config(env);
   }
 
+  if (!input.replacesEvidenceId && cfg.required) {
+    const resumed = await tryResumeActiveUpload(env, actor, input);
+    if (resumed) return resumed;
+  }
+
+  await assertUploadRateLimit(env.DB, actor.id);
+
   if (input.replacesEvidenceId) {
     const previous = await loadEvidence(env.DB, input.replacesEvidenceId);
     if (previous.submissionId !== submission.id) {
@@ -247,22 +391,6 @@ export async function createUploadAuthorization(
         409,
         "CONFLICT",
         "Only rejected, failed, or deleted evidence can be replaced.",
-      );
-    }
-  } else if (cfg.required) {
-    const active = await env.DB.prepare(
-      `SELECT id FROM submission_evidence
-       WHERE submission_id = ? AND evidence_type = ?
-         AND upload_status IN ('PENDING_UPLOAD','UPLOADED','VERIFYING','VERIFIED')
-       LIMIT 1`,
-    )
-      .bind(submission.id, input.evidenceType)
-      .first<{ id: string }>();
-    if (active) {
-      throw new AppError(
-        409,
-        "EVIDENCE_EXISTS",
-        `An active ${input.evidenceType} already exists for this submission.`,
       );
     }
   }
@@ -296,7 +424,10 @@ export async function createUploadAuthorization(
   if (cfg.uploadMethod === "DIRECT") {
     if (simulate) {
       presignedPutUrl = `binding-simulate://evidence/${uploadId}`;
-      putHeaders = { "content-type": declaredMime };
+      putHeaders = {
+        "content-type": declaredMime,
+        "content-length": String(input.expectedSizeBytes),
+      };
     } else {
       const signed = await presignPutObject(requireR2S3Config(env), {
         key: storageKey,
@@ -373,6 +504,10 @@ export async function createUploadAuthorization(
     }
     const message = error instanceof Error ? error.message.toLowerCase() : "";
     if (message.includes("unique") || message.includes("constraint")) {
+      if (!input.replacesEvidenceId && cfg.required) {
+        const resumed = await tryResumeActiveUpload(env, actor, input);
+        if (resumed) return resumed;
+      }
       throw new AppError(
         409,
         "EVIDENCE_EXISTS",

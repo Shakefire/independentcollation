@@ -12,7 +12,7 @@ import 'upload_token_vault.dart';
 
 class EvidenceUploaderConfig {
   const EvidenceUploaderConfig({
-    this.partConcurrency = 2,
+    this.partConcurrency = 1,
     this.recommendedPartBytes = 8 * 1024 * 1024,
     this.minPartBytes = 5 * 1024 * 1024,
   });
@@ -37,13 +37,27 @@ class EvidenceUploader {
   final UploadTokenVault tokenVault;
   final EvidenceUploaderConfig config;
 
+  /// Serializes part-list writes so concurrent parts cannot drop ETags.
+  Future<void> _partsWriteQueue = Future<void>.value();
+
   /// Test hook: supplies upload tokens without secure storage.
   final Future<String?> Function(String uploadSessionId)? uploadTokenOverride;
+
+  Future<void> _enqueuePartsWrite(Future<void> Function() action) {
+    final run = _partsWriteQueue.then((_) => action());
+    _partsWriteQueue = run.onError((Object _, StackTrace __) {});
+    return run;
+  }
 
   Future<void> syncEvidence(LocalEvidenceRecord evidence, String serverSubmissionId) async {
     await _assertLocalFileIntegrity(evidence);
 
     if (evidence.uploadStatus == LocalEvidenceUploadStatus.verified) return;
+
+    if (evidence.uploadStatus == LocalEvidenceUploadStatus.verifying) {
+      await _pollVerification(evidence);
+      return;
+    }
 
     if (evidence.uploadSessionId == null ||
         evidence.uploadStatus == LocalEvidenceUploadStatus.localOnly ||
@@ -52,19 +66,22 @@ class EvidenceUploader {
       evidence = (await repository.getEvidence(evidence.localId))!;
     }
 
-    final authMeta = await _loadAuthorizationHints(evidence);
-    final method = authMeta['uploadMethod'] as String? ??
-        (evidence.category == LocalEvidenceCategory.declarationVideo
-            ? 'MULTIPART'
-            : 'DIRECT');
+    if (evidence.uploadStatus != LocalEvidenceUploadStatus.uploaded) {
+      final authMeta = await _loadAuthorizationHints(evidence);
+      final method = authMeta['uploadMethod'] as String? ??
+          (evidence.category == LocalEvidenceCategory.declarationVideo
+              ? 'MULTIPART'
+              : 'DIRECT');
 
-    if (method == 'MULTIPART') {
-      await _uploadMultipart(evidence);
-    } else {
-      await _uploadDirect(evidence, authMeta);
+      if (method == 'MULTIPART') {
+        await _uploadMultipart(evidence);
+      } else {
+        await _uploadDirect(evidence, authMeta);
+      }
+
+      evidence = (await repository.getEvidence(evidence.localId))!;
     }
 
-    evidence = (await repository.getEvidence(evidence.localId))!;
     await _complete(evidence);
     evidence = (await repository.getEvidence(evidence.localId))!;
     await _pollVerification(evidence);
@@ -168,10 +185,25 @@ class EvidenceUploader {
     LocalEvidenceRecord evidence,
     List<Map<String, Object?>> parts,
     Map<String, Object?> hints,
-  ) async {
-    evidence.completedPartsJson = jsonEncode({'_authHints': hints, 'parts': parts});
-    evidence.updatedAt = DateTime.now().toUtc();
-    await repository.upsertEvidence(evidence);
+  ) {
+    return _enqueuePartsWrite(() async {
+      final byNumber = <int, Map<String, Object?>>{};
+      for (final part in _completedParts(evidence)) {
+        final number = part['partNumber'];
+        if (number is int) byNumber[number] = part;
+      }
+      for (final part in parts) {
+        final number = part['partNumber'];
+        if (number is int) byNumber[number] = part;
+      }
+      final merged = byNumber.values.toList()
+        ..sort(
+          (a, b) => (a['partNumber'] as int).compareTo(b['partNumber'] as int),
+        );
+      evidence.completedPartsJson = jsonEncode({'_authHints': hints, 'parts': merged});
+      evidence.updatedAt = DateTime.now().toUtc();
+      await repository.upsertEvidence(evidence);
+    });
   }
 
   Future<String?> _tokenFor(LocalEvidenceRecord evidence) async {
@@ -183,8 +215,9 @@ class EvidenceUploader {
 
   Future<void> _uploadDirect(
     LocalEvidenceRecord evidence,
-    Map<String, Object?> hints,
-  ) async {
+    Map<String, Object?> hints, {
+    int authRetries = 0,
+  }) async {
     final bytes = await File(evidence.localFilePath).readAsBytes();
     final binding = hints['bindingUploadSimulation'] == true;
     final putUrl = hints['presignedPutUrl'] as String?;
@@ -228,22 +261,38 @@ class EvidenceUploader {
       }
     } else {
       if (putUrl == null || putUrl.isEmpty) {
-        // Re-authorize for a fresh URL
+        if (authRetries >= 1 || evidence.serverSubmissionId == null) {
+          throw const AppException(
+            code: 'UPLOAD_URL_MISSING',
+            message: 'No upload URL was returned.',
+            permanent: true,
+          );
+        }
         await _authorize(evidence, evidence.serverSubmissionId!);
         final refreshed = (await repository.getEvidence(evidence.localId))!;
         final newHints = await _loadAuthorizationHints(refreshed);
-        return _uploadDirect(refreshed, newHints);
+        return _uploadDirect(refreshed, newHints, authRetries: authRetries + 1);
       }
       final put = await api.putBytes(
         url: Uri.parse(putUrl),
         bytes: Uint8List.fromList(bytes),
-        headers: putHeaders,
+        headers: {
+          ...putHeaders,
+          'content-length': '${bytes.length}',
+        },
       );
       if (put.statusCode == 403 || put.statusCode == 401) {
+        if (authRetries >= 1 || evidence.serverSubmissionId == null) {
+          throw AppException(
+            code: 'R2_UPLOAD_FAILED',
+            message: 'Object storage rejected the upload (${put.statusCode}).',
+            statusCode: put.statusCode,
+          );
+        }
         await _authorize(evidence, evidence.serverSubmissionId!);
         final refreshed = (await repository.getEvidence(evidence.localId))!;
         final newHints = await _loadAuthorizationHints(refreshed);
-        return _uploadDirect(refreshed, newHints);
+        return _uploadDirect(refreshed, newHints, authRetries: authRetries + 1);
       }
       if (put.statusCode < 200 || put.statusCode >= 300) {
         throw AppException(
@@ -308,8 +357,9 @@ class EvidenceUploader {
     int partSize,
     int totalBytes,
     Map<String, Object?> hints,
-    List<Map<String, Object?>> completed,
-  ) async {
+    List<Map<String, Object?>> completed, {
+    bool retriedUrl = false,
+  }) async {
     final start = (partNumber - 1) * partSize;
     final end = min(start + partSize, totalBytes);
     final raf = await File(evidence.localFilePath).open();
@@ -375,6 +425,17 @@ class EvidenceUploader {
       }
       final put = await api.putBytes(url: Uri.parse(url), bytes: chunk);
       if (put.statusCode == 403 || put.statusCode == 401) {
+        if (!retriedUrl) {
+          return _uploadOnePart(
+            evidence,
+            partNumber,
+            partSize,
+            totalBytes,
+            hints,
+            completed,
+            retriedUrl: true,
+          );
+        }
         throw AppException(
           code: 'PART_URL_EXPIRED',
           message: 'A signed part URL expired.',

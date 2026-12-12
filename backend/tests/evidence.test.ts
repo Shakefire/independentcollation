@@ -336,15 +336,35 @@ describe("evidence media (presigned control plane)", () => {
     expect(imageAuth.data.contentUploadPath).toBeNull();
     expect(imageAuth.data.bindingUploadSimulation).toBe(true);
 
+    const resumed = await authorizeUpload(
+      puo,
+      submitted.data.id,
+      "EC8A_IMAGE",
+      PNG_BYTES,
+      "image/png",
+      "ec8a.png",
+    );
+    expect(resumed.response.status).toBe(201);
+    const resumedBody = await resumed.response.json<{
+      data: {
+        uploadId: string;
+        uploadToken: string;
+        putHeaders: Record<string, string> | null;
+      };
+    }>();
+    expect(resumedBody.data.uploadId).toBe(imageAuth.data.uploadId);
+    expect(resumedBody.data.uploadToken).not.toBe(imageAuth.data.uploadToken);
+    expect(resumedBody.data.putHeaders?.["content-length"]).toBe(String(PNG_BYTES.byteLength));
+
     expect(
-      (await simulatePut(puo, imageAuth.data.uploadId, imageAuth.data.uploadToken, PNG_BYTES))
+      (await simulatePut(puo, resumedBody.data.uploadId, resumedBody.data.uploadToken, PNG_BYTES))
         .status,
     ).toBe(200);
 
     const completeImage = await completeUpload(
       puo,
-      imageAuth.data.uploadId,
-      imageAuth.data.uploadToken,
+      resumedBody.data.uploadId,
+      resumedBody.data.uploadToken,
     );
     expect(completeImage.status).toBe(200);
     const imageBody = await completeImage.json<{
@@ -355,6 +375,15 @@ describe("evidence media (presigned control plane)", () => {
     }>();
     expect(imageBody.data.uploadStatus).toBe("VERIFYING");
     expect(imageBody.data.verificationJobId).toBeTruthy();
+    const whileVerifying = await authorizeUpload(
+      puo,
+      submitted.data.id,
+      "EC8A_IMAGE",
+      PNG_BYTES,
+      "image/png",
+      "ec8a.png",
+    );
+    expect(whileVerifying.response.status).toBe(409);
     await processEvidenceVerificationJob(env, imageBody.data.verificationJobId);
 
     const mid = await authJson("GET", `/api/v1/results/${submitted.data.id}`, puo);
@@ -512,6 +541,7 @@ describe("evidence media (presigned control plane)", () => {
     const badBody = await badChecksum.json<{ data: { verificationJobId: string } }>();
     const verifyResult = await processEvidenceVerificationJob(env, badBody.data.verificationJobId);
     expect(verifyResult.ok).toBe(false);
+    expect(verifyResult.permanent).toBe(true);
 
     const failedRow = await createDb(env.DB)
       .select()

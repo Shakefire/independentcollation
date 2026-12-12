@@ -34,11 +34,14 @@ import {
   assertVoterStatisticRelationships,
   calculateTotals,
 } from "./calculations";
+import { coverageContainsPollingUnit } from "../elections/coverage";
 import { getEvidenceGate } from "./evidence";
 import {
   assertPuoActor,
   assertPuEligibleForContest,
+  loadContestCoverageResolved,
   loadContestParticipatingParties,
+  loadElectionCoverage,
   loadPollingUnitAncestry,
 } from "./eligibility";
 
@@ -230,6 +233,7 @@ export async function listEligibleElections(
   actor: AuthUser,
 ): Promise<{ items: EligibleElectionDto[] }> {
   const { pollingUnitId } = assertPuoActor(actor);
+  const ancestry = await loadPollingUnitAncestry(database, pollingUnitId);
   const open = await createDb(database)
     .select()
     .from(elections)
@@ -238,20 +242,21 @@ export async function listEligibleElections(
 
   const items: EligibleElectionDto[] = [];
   for (const election of open) {
+    const { resolved: electionResolved } = await loadElectionCoverage(database, election.id);
+    if (!coverageContainsPollingUnit(electionResolved, ancestry)) continue;
+
     const contests = await createDb(database)
       .select()
       .from(electionContests)
       .where(eq(electionContests.electionId, election.id));
     let eligibleContestCount = 0;
     for (const contest of contests) {
-      try {
-        await assertPuEligibleForContest(database, election.id, contest.id, pollingUnitId);
-      } catch (error) {
-        if (error instanceof AppError && (error.status === 403 || error.status === 404 || error.status === 409)) {
-          continue;
-        }
-        throw error;
-      }
+      const contestResolved = await loadContestCoverageResolved(
+        database,
+        contest.id,
+        electionResolved,
+      );
+      if (!coverageContainsPollingUnit(contestResolved, ancestry)) continue;
       try {
         await loadContestParticipatingParties(database, contest.id);
         eligibleContestCount += 1;
@@ -293,6 +298,12 @@ export async function listEligibleContests(
     throw new AppError(409, "ELECTION_NOT_OPEN", "Election is not open for submissions.");
   }
 
+  const ancestry = await loadPollingUnitAncestry(database, pollingUnitId);
+  const { resolved: electionResolved } = await loadElectionCoverage(database, electionId);
+  if (!coverageContainsPollingUnit(electionResolved, ancestry)) {
+    return { items: [] };
+  }
+
   const contests = await createDb(database)
     .select()
     .from(electionContests)
@@ -301,15 +312,12 @@ export async function listEligibleContests(
 
   const items: EligibleContestDto[] = [];
   for (const contest of contests) {
-    try {
-      await assertPuEligibleForContest(database, electionId, contest.id, pollingUnitId);
-    } catch (error) {
-      // Coverage / eligibility mismatches are expected skips for this PU.
-      if (error instanceof AppError && (error.status === 403 || error.status === 404 || error.status === 409)) {
-        continue;
-      }
-      throw error;
-    }
+    const contestResolved = await loadContestCoverageResolved(
+      database,
+      contest.id,
+      electionResolved,
+    );
+    if (!coverageContainsPollingUnit(contestResolved, ancestry)) continue;
 
     let parties: Awaited<ReturnType<typeof loadContestParticipatingParties>>;
     try {
