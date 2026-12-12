@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 import type {
   CreatePoliticalPartyRequest,
   PoliticalPartyDto,
@@ -17,6 +17,7 @@ import {
   normalizePartyAcronym,
   normalizePartyName,
 } from "./normalize";
+import { generateMonogramPng } from "./monogram-png";
 import { deletePartyLogoObject, putPartyLogoObject, readPartyLogoObject } from "./storage";
 
 type PartyRow = typeof politicalParties.$inferSelect;
@@ -439,11 +440,57 @@ export async function uploadPartyLogo(
   return getParty(env.DB, partyId);
 }
 
+export async function materializeMissingPartyLogos(
+  env: Env,
+  actorUserId?: string | null,
+): Promise<number> {
+  const rows = await createDb(env.DB)
+    .select()
+    .from(politicalParties)
+    .where(isNull(politicalParties.logoObjectKey));
+  let stored = 0;
+  for (const row of rows) {
+    try {
+      const bytes = generateMonogramPng(row.acronym);
+      const saved = await putPartyLogoObject(env.EVIDENCE_BUCKET, row.id, bytes, actorUserId);
+      const now = new Date().toISOString();
+      await createDb(env.DB)
+        .update(politicalParties)
+        .set({
+          logoObjectKey: saved.objectKey,
+          logoContentType: saved.contentType,
+          logoByteSize: saved.byteSize,
+          logoEtag: saved.etag,
+          logoUploadedAt: saved.uploadedAt,
+          updatedAt: now,
+        })
+        .where(and(eq(politicalParties.id, row.id), isNull(politicalParties.logoObjectKey)));
+      await recordAuditEvent(env.DB, {
+        actorUserId: actorUserId ?? null,
+        action: "party.logo_generated",
+        resourceType: "political_party",
+        resourceId: row.id,
+        outcome: "success",
+        detail: { objectKey: saved.objectKey, byteSize: saved.byteSize },
+      });
+      stored += 1;
+    } catch {
+      // A logo failure must not hide the party list or block other parties.
+    }
+  }
+  return stored;
+}
+
 export async function getPartyLogoBytes(
   env: Env,
   partyId: string,
+  actorUserId?: string | null,
 ): Promise<{ bytes: ArrayBuffer; contentType: string }> {
-  const row = await getPartyRow(env.DB, partyId);
+  let row = await getPartyRow(env.DB, partyId);
+  if (!row.logoObjectKey) {
+    await materializeMissingPartyLogos(env, actorUserId);
+    row = await getPartyRow(env.DB, partyId);
+  }
   if (!row.logoObjectKey) {
     throw new AppError(404, "NOT_FOUND", "This party has no logo.");
   }

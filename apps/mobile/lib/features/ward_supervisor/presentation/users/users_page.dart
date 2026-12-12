@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/copy/counts.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/empty_view.dart';
@@ -129,7 +130,7 @@ class _WardUsersPageState extends State<WardUsersPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${_users.length} accounts · Manage Polling Unit Officers in $wardName Ward.',
+                      '${countLabel(_users.length, 'account', 'accounts')} · Manage Polling Unit Officers in $wardName Ward.',
                       style: const TextStyle(color: AppColors.textMuted),
                     ),
                     const SizedBox(height: 16),

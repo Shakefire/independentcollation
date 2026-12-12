@@ -11,6 +11,7 @@ import 'features/auth/auth_repository.dart';
 import 'features/auth/presentation/login_screen.dart';
 import 'features/auth/presentation/splash_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/polling_unit_officer/presentation/change_password_page.dart';
 import 'features/polling_unit_officer/data/polling_unit_officer_store.dart';
 import 'shared/models/auth_session.dart';
 
@@ -33,6 +34,7 @@ class FieldApp extends StatefulWidget {
 }
 
 class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   bool _showSplash = true;
   AuthUser? _user;
   bool _restoring = true;
@@ -119,7 +121,9 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
   }
 
   Future<void> _signOut() async {
-    // Clear in-memory authenticated state immediately so UI cannot keep navigating.
+    // Drop pushed pages (account, notifications, result entry) before the
+    // home widget is replaced, or those routes stay above the signed-out screen.
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
     setState(() => _user = null);
     PollingUnitOfficerStore.instance.clearSession();
     await SyncService.instance.clearUploadTokens();
@@ -130,7 +134,9 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final user = _user;
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'Independent Collation',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
@@ -142,7 +148,7 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
               ? const Scaffold(
                   body: Center(child: CircularProgressIndicator()),
                 )
-              : _user == null
+              : user == null
                   ? LoginScreen(
                       auth: widget.auth,
                       onSignedIn: () {
@@ -150,11 +156,18 @@ class _FieldAppState extends State<FieldApp> with WidgetsBindingObserver {
                       },
                       publicPortalUrl: widget.config.publicPortalUrl,
                     )
-                  : HomeScreen(
-                      user: _user!,
-                      onSignOut: _signOut,
-                      api: widget.api,
-                    ),
+                  : user.mustChangePassword
+                      ? ChangePasswordPage(
+                          user: user,
+                          api: widget.api,
+                          popOnSuccess: false,
+                          onPasswordChanged: _signOut,
+                        )
+                      : HomeScreen(
+                          user: user,
+                          onSignOut: _signOut,
+                          api: widget.api,
+                        ),
     );
   }
 }

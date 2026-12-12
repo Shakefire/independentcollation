@@ -138,7 +138,7 @@ class _OfficerSyncPageState extends State<OfficerSyncPage> {
               title: election?.name ?? draft.electionId,
               subtitle: draft.contest,
               rawStatus: draft.status.rawStatusKey,
-              statusLabel: draft.status.label,
+              statusLabel: draft.status.displayLabel(online: store.isOnline),
               onSync: _syncing
                   ? null
                   : () async {
@@ -172,7 +172,7 @@ class _OfficerSyncPageState extends State<OfficerSyncPage> {
               title: election?.name ?? draft.electionId,
               subtitle: draft.contest,
               rawStatus: draft.status.rawStatusKey,
-              statusLabel: draft.status.label,
+              statusLabel: draft.status.displayLabel(online: store.isOnline),
               error: draft.lastError,
               onSync: _syncing
                   ? null

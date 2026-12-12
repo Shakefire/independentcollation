@@ -1,17 +1,17 @@
+import {
+  PASSWORD_GUIDANCE,
+  PASSWORD_INPUT_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "@election/api-contracts";
 import { AppError } from "../errors";
 
-/** Minimum length for newly set passwords. */
-export const PASSWORD_MIN_LENGTH = 4;
-/** Maximum length for newly set / generated passwords. */
-export const PASSWORD_MAX_LENGTH = 8;
-/**
- * Ceiling for login / current-password fields so existing longer passwords
- * can still authenticate after the max-length policy was tightened.
- */
-export const PASSWORD_INPUT_MAX_LENGTH = 200;
-
-export const PASSWORD_GUIDANCE =
-  "Use 4–8 characters. Any mix of letters, numbers or symbols is allowed.";
+export {
+  PASSWORD_GUIDANCE,
+  PASSWORD_INPUT_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+};
 
 /** Rate-limit windows backed by D1 `auth_login_attempts` (not in-memory). */
 export const RATE_LIMIT = {

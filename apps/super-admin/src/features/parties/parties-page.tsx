@@ -149,7 +149,16 @@ export function PartiesPage() {
               {
                 key: "logo",
                 header: "Logo",
-                render: (row) => (row.logo.present ? "Uploaded" : "Missing"),
+                render: (row) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/backend/parties/${row.id}/logo`}
+                    alt={`${row.acronym} logo`}
+                    width={32}
+                    height={32}
+                    className="h-8 w-8 rounded bg-surface object-contain"
+                  />
+                ),
               },
             ]}
           />

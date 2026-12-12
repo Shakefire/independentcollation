@@ -292,29 +292,35 @@ export function UsersPage() {
         </>
       ) : null}
 
-      <ConfirmDialog
-        open={Boolean(pendingDelete)}
-        title="Delete account"
-        message={`Delete ${pendingDelete?.loginId ?? pendingDelete?.email} (${pendingDelete?.fullName})? The account can be undeleted later from the account page.`}
-        confirmLabel={actionPending ? "Deleting..." : "Delete"}
-        destructive
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => void confirmDelete()}
-      />
-      <ConfirmDialog
-        open={Boolean(pendingReset)}
-        title="Reset password"
-        message={`Reset the password for ${pendingReset?.loginId ?? pendingReset?.email}? A new temporary password will be shown once.`}
-        confirmLabel={actionPending ? "Resetting..." : "Reset password"}
-        onCancel={() => setPendingReset(null)}
-        onConfirm={() => void confirmReset()}
-      />
-      <TemporaryPasswordDialog
-        open={Boolean(tempPassword)}
-        userLabel={tempPassword?.userLabel ?? "this user"}
-        password={tempPassword?.password ?? ""}
-        onClose={() => setTempPassword(null)}
-      />
+      {pendingDelete ? (
+        <ConfirmDialog
+          open
+          title="Delete account"
+          message={`Delete ${pendingDelete.loginId ?? pendingDelete.email} (${pendingDelete.fullName})? The account can be undeleted later from the account page.`}
+          confirmLabel={actionPending ? "Deleting..." : "Delete"}
+          destructive
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void confirmDelete()}
+        />
+      ) : null}
+      {pendingReset ? (
+        <ConfirmDialog
+          open
+          title="Reset password"
+          message={`Reset the password for ${pendingReset.loginId ?? pendingReset.email}? A new temporary password will be shown once.`}
+          confirmLabel={actionPending ? "Resetting..." : "Reset password"}
+          onCancel={() => setPendingReset(null)}
+          onConfirm={() => void confirmReset()}
+        />
+      ) : null}
+      {tempPassword ? (
+        <TemporaryPasswordDialog
+          open
+          userLabel={tempPassword.userLabel}
+          password={tempPassword.password}
+          onClose={() => setTempPassword(null)}
+        />
+      ) : null}
     </div>
   );
 }

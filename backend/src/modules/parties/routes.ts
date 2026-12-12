@@ -11,6 +11,7 @@ import {
   getPartyLogoBytes,
   getPartyParticipations,
   listParties,
+  materializeMissingPartyLogos,
   refuseHardDelete,
   setPartyStatus,
   updateParty,
@@ -34,7 +35,12 @@ partyRoutes.get("/", async (c) => {
     page: c.req.query("page") ?? undefined,
     pageSize: c.req.query("pageSize") ?? undefined,
   });
-  return ok(c, await listParties(c.env.DB, query));
+  const first = await listParties(c.env.DB, query);
+  if (first.items.some((party) => !party.logo.present)) {
+    await materializeMissingPartyLogos(c.env, c.get("userId"));
+    return ok(c, await listParties(c.env.DB, query));
+  }
+  return ok(c, first);
 });
 
 partyRoutes.get("/:id", async (c) => {
@@ -49,7 +55,7 @@ partyRoutes.get("/:id/participations", async (c) => {
 
 partyRoutes.get("/:id/logo", async (c) => {
   const { id } = parseOrThrow(partyIdParamSchema, { id: c.req.param("id") });
-  const file = await getPartyLogoBytes(c.env, id);
+  const file = await getPartyLogoBytes(c.env, id, c.get("userId"));
   return new Response(file.bytes, {
     status: 200,
     headers: {

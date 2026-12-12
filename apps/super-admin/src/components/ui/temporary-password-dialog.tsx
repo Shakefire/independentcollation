@@ -32,6 +32,8 @@ export function TemporaryPasswordDialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  if (!open) return null;
+
   async function copyPassword() {
     try {
       await navigator.clipboard.writeText(password);

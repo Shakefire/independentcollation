@@ -222,7 +222,9 @@ export function CollationPage() {
                     <td className="py-3 pr-4 font-semibold">
                       {formatNumber(summary.voterStatistics.totalValidVotes)}
                     </td>
-                    <td className="py-3 font-semibold">100%</td>
+                    <td className="py-3 font-semibold">
+                      {summary.voterStatistics.totalValidVotes > 0 ? "100%" : "0%"}
+                    </td>
                   </tr>
                 </tbody>
               </table>

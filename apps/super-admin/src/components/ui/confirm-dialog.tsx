@@ -34,6 +34,8 @@ export function ConfirmDialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  if (!open) return null;
+
   return (
     <dialog
       ref={dialogRef}

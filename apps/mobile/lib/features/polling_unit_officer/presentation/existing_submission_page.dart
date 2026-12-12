@@ -34,7 +34,12 @@ class ExistingSubmissionPage extends StatelessWidget {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 16),
-          _row('Status', draft.status.label.toUpperCase()),
+          _row(
+            'Status',
+            draft.status
+                .displayLabel(online: PollingUnitOfficerStore.instance.isOnline)
+                .toUpperCase(),
+          ),
           _row('Reference', draft.submissionReference ?? '—'),
           _row(
             'Submitted',

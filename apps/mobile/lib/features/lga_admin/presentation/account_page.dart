@@ -118,6 +118,7 @@ class LgaAccountPage extends StatelessWidget {
     confirm.dispose();
     if (saved == true && context.mounted) {
       showAppToast(context, message: 'Password updated successfully.');
+      await onSignOut();
     }
   }
 

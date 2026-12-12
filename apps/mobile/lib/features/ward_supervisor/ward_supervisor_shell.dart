@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
+import '../../core/widgets/notification_menu_button.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/models/auth_session.dart';
 import '../admin_shared/admin_notifications_repository.dart';
@@ -173,14 +174,9 @@ class _WardSupervisorShellState extends State<WardSupervisorShell> {
       appBar: AppBar(
         title: const Text('Independent Collation'),
         actions: [
-          IconButton(
-            tooltip: 'Notifications',
+          NotificationMenuButton(
+            unread: _unread,
             onPressed: _openNotifications,
-            icon: Badge(
-              isLabelVisible: _unread > 0,
-              label: Text('$_unread'),
-              child: const Icon(Icons.notifications_none),
-            ),
           ),
           IconButton(
             tooltip: 'My Account',

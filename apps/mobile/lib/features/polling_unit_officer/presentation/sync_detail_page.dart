@@ -47,7 +47,12 @@ class _SyncDetailPageState extends State<SyncDetailPage> {
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 20),
-          _status('Result data', draft.status.label),
+          _status(
+            'Result data',
+            draft.status.displayLabel(
+              online: PollingUnitOfficerStore.instance.isOnline,
+            ),
+          ),
           _status(
             'EC8A image',
             draft.ec8aImage?.uploadState.label ?? 'Not attached',

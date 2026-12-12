@@ -350,7 +350,9 @@ class _MySubmissionsPageState extends State<MySubmissionsPage> {
                       ),
                       AdminStatusChip(
                         rawStatus: draft.status.rawStatusKey,
-                        labelOverride: draft.status.label,
+                        labelOverride: draft.status.displayLabel(
+                          online: PollingUnitOfficerStore.instance.isOnline,
+                        ),
                       ),
                     ],
                   ),

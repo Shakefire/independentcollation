@@ -14,7 +14,7 @@ enum OfficerSubmissionStatus {
 extension OfficerSubmissionStatusX on OfficerSubmissionStatus {
   String get label => switch (this) {
     OfficerSubmissionStatus.draft => 'Saved on this device',
-    OfficerSubmissionStatus.pendingSync => 'Waiting for internet',
+    OfficerSubmissionStatus.pendingSync => 'Queued to send',
     OfficerSubmissionStatus.submitting => 'Sending result',
     OfficerSubmissionStatus.submitted => 'Result received by server',
     OfficerSubmissionStatus.failed => 'Synchronization failed',
@@ -24,6 +24,15 @@ extension OfficerSubmissionStatusX on OfficerSubmissionStatus {
     OfficerSubmissionStatus.blocked => 'Submission blocked',
     OfficerSubmissionStatus.needsAttention => 'Needs attention',
   };
+
+  /// Offline work keeps the waiting label. An online queue must not say the
+  /// device has no connection.
+  String displayLabel({required bool online}) {
+    if (this == OfficerSubmissionStatus.pendingSync && !online) {
+      return 'Waiting for internet';
+    }
+    return label;
+  }
 
   String get rawStatusKey => switch (this) {
     OfficerSubmissionStatus.draft => 'draft',

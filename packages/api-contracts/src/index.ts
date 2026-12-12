@@ -1,3 +1,11 @@
+/** Shared password policy. Web, mobile, and the API must use these limits. */
+export const PASSWORD_MIN_LENGTH = 4;
+export const PASSWORD_MAX_LENGTH = 8;
+/** Login and current-password fields still accept older longer passwords. */
+export const PASSWORD_INPUT_MAX_LENGTH = 200;
+export const PASSWORD_GUIDANCE =
+  "Use 4–8 characters. Any mix of letters, numbers or symbols is allowed.";
+
 export const roles = [
   "SUPER_ADMIN",
   "STATE_ADMIN",

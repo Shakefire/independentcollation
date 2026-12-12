@@ -504,7 +504,9 @@ class _ResultsEntryPageState extends State<ResultsEntryPage> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             Text(
-              draft.status.label,
+              draft.status.displayLabel(
+                online: PollingUnitOfficerStore.instance.isOnline,
+              ),
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 color: AppColors.primary,

@@ -160,20 +160,32 @@ class _LiveMonitoringPageState extends State<LiveMonitoringPage> {
 
   String get _scopeLine {
     final user = widget.user;
-    final parts = <String>[
-      if (user.assignedStateName != null && user.assignedStateName!.isNotEmpty)
-        user.assignedStateName!,
-      if (widget.initialLgaId != null &&
-          user.assignedLgaName != null &&
-          user.assignedLgaName!.isNotEmpty)
-        '${user.assignedLgaName} LGA',
-      if (widget.initialWardId != null &&
-          user.assignedWardName != null &&
-          user.assignedWardName!.isNotEmpty)
-        user.assignedWardName!,
-    ];
-    if (parts.isEmpty) return user.jurisdictionSummary;
-    return parts.join(' / ');
+    if (widget.initialWardId != null &&
+        user.assignedWardId == widget.initialWardId &&
+        user.assignedWardName != null &&
+        user.assignedWardName!.isNotEmpty) {
+      return user.assignedWardName!;
+    }
+    if (widget.initialLgaId != null &&
+        user.assignedLgaId == widget.initialLgaId &&
+        user.assignedLgaName != null &&
+        user.assignedLgaName!.isNotEmpty) {
+      return '${user.assignedLgaName} LGA';
+    }
+    if (user.isWardSupervisor &&
+        user.assignedWardName != null &&
+        user.assignedWardName!.isNotEmpty) {
+      return user.assignedWardName!;
+    }
+    if (user.isLgaAdmin &&
+        user.assignedLgaName != null &&
+        user.assignedLgaName!.isNotEmpty) {
+      return '${user.assignedLgaName} LGA';
+    }
+    if (user.assignedStateName != null && user.assignedStateName!.isNotEmpty) {
+      return user.assignedStateName!;
+    }
+    return user.jurisdictionSummary;
   }
 
   Widget _buildBody() {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -15,7 +16,7 @@ import 'evidence_filename.dart';
 
 /// Local Polling Unit Officer UI state and draft persistence.
 /// Server confirmation comes only from Phase 6/7 APIs via [SyncService] — never fabricated.
-class PollingUnitOfficerStore {
+class PollingUnitOfficerStore extends ChangeNotifier {
   PollingUnitOfficerStore._();
 
   static final PollingUnitOfficerStore instance = PollingUnitOfficerStore._();
@@ -42,7 +43,7 @@ class PollingUnitOfficerStore {
   ApiClient? _api;
   String? _boundUserId;
   String? _catalogError;
-  bool _catalogLoading = false;
+  bool _catalogLoading = true;
 
   /// Authoritative authenticated identity — never a fixture.
   AuthUser? get user => _user;
@@ -82,6 +83,7 @@ class PollingUnitOfficerStore {
       partiesByContestId.clear();
       partiesByContestName.clear();
       _catalogError = null;
+      _catalogLoading = true;
       _loaded = false;
       _boundUserId = user.id;
       await ensureLoaded();
@@ -97,16 +99,19 @@ class PollingUnitOfficerStore {
     partiesByContestId.clear();
     partiesByContestName.clear();
     _catalogError = null;
+    _catalogLoading = true;
     // Keep other accounts' drafts on disk; clear only in-memory working set.
     drafts.clear();
     _loaded = false;
     SyncService.instance.bindOwnerUserId(null);
+    notifyListeners();
   }
 
   Future<void> refreshEligibleCatalog() async {
     final api = _api;
     if (api == null) {
       _catalogError = 'API client is not configured.';
+      notifyListeners();
       return;
     }
     _catalogLoading = true;
@@ -162,6 +167,7 @@ class PollingUnitOfficerStore {
           : 'Could not load eligible elections.';
     } finally {
       _catalogLoading = false;
+      notifyListeners();
     }
   }
 
@@ -347,6 +353,7 @@ class PollingUnitOfficerStore {
         .map((item) => item.toJson())
         .toList();
     await prefs.setString(draftsPrefsKeyFor(user.id), jsonEncode(owned));
+    notifyListeners();
   }
 
   /// Visible drafts for the bound account only.
@@ -509,7 +516,7 @@ class PollingUnitOfficerStore {
       items.add(
         OfficerActivity(
           id: 'act-${draft.id}-${draft.status.name}',
-          title: draft.status.label,
+          title: draft.status.displayLabel(online: isOnline),
           detail:
               '${election?.name ?? draft.electionId} · ${draft.contest}',
           timestamp: draft.updatedAt,
@@ -692,26 +699,23 @@ class PollingUnitOfficerStore {
       );
     }
     if (!draft.hasResultsEntered) {
-      return const SubmitAttemptResult(
-        outcome: SubmitOutcome.validationFailed,
-        message:
-            'Complete all voter, ballot and party figures before submitting.',
+      return _rejectUnsendable(
+        draft,
+        'Complete all voter, ballot and party figures before submitting.',
       );
     }
     if (!draft.hasRequiredEvidence) {
-      return const SubmitAttemptResult(
-        outcome: SubmitOutcome.validationFailed,
-        message:
-            'Attach the EC8A image and declaration video before submitting.',
+      return _rejectUnsendable(
+        draft,
+        'Attach the EC8A image and declaration video before submitting.',
       );
     }
 
     final contestId = draft.contestId;
     if (contestId == null || contestId.isEmpty) {
-      return const SubmitAttemptResult(
-        outcome: SubmitOutcome.validationFailed,
-        message:
-            'This draft is missing a contest identifier. Re-select the contest and try again.',
+      return _rejectUnsendable(
+        draft,
+        'This draft is missing a contest identifier. Re-select the contest and try again.',
       );
     }
 
@@ -922,6 +926,24 @@ class PollingUnitOfficerStore {
     draft.lastError = message;
     draft.lastSyncAttemptAt = DateTime.now().toUtc();
     await _persist();
+  }
+
+  Future<SubmitAttemptResult> _rejectUnsendable(
+    ResultDraft draft,
+    String message,
+  ) async {
+    if (draft.status == OfficerSubmissionStatus.pendingSync ||
+        draft.status == OfficerSubmissionStatus.submitting ||
+        draft.status == OfficerSubmissionStatus.failed) {
+      draft.status = OfficerSubmissionStatus.failed;
+      draft.lastError = message;
+      draft.lastSyncAttemptAt = DateTime.now().toUtc();
+      await _persist();
+    }
+    return SubmitAttemptResult(
+      outcome: SubmitOutcome.validationFailed,
+      message: message,
+    );
   }
 
   Future<SubmitAttemptResult> retrySync(ResultDraft draft) =>

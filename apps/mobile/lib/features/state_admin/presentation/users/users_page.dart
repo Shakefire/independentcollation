@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/copy/counts.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/empty_view.dart';
@@ -136,7 +137,7 @@ class _UsersPageState extends State<UsersPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${_users.length} accounts · Manage users within $stateName.',
+                      '${countLabel(_users.length, 'account', 'accounts')} · Manage users within $stateName.',
                       style: const TextStyle(color: AppColors.textMuted),
                     ),
                     const SizedBox(height: 16),

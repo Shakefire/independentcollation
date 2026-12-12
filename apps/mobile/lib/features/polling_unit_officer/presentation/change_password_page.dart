@@ -11,10 +11,18 @@ import '../../../shared/models/auth_session.dart';
 import '../data/polling_unit_officer_store.dart';
 
 class ChangePasswordPage extends StatefulWidget {
-  const ChangePasswordPage({super.key, this.user, this.api});
+  const ChangePasswordPage({
+    super.key,
+    this.user,
+    this.api,
+    this.popOnSuccess = true,
+    this.onPasswordChanged,
+  });
 
   final AuthUser? user;
   final ApiClient? api;
+  final bool popOnSuccess;
+  final Future<void> Function()? onPasswordChanged;
 
   @override
   State<ChangePasswordPage> createState() => _ChangePasswordPageState();
@@ -70,7 +78,11 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       );
       if (!mounted) return;
       showAppToast(context, message: 'Password updated successfully.');
-      Navigator.pop(context);
+      if (widget.onPasswordChanged != null) {
+        await widget.onPasswordChanged!();
+        return;
+      }
+      if (widget.popOnSuccess && mounted) Navigator.pop(context);
     } catch (error) {
       if (!mounted) return;
       setState(() {

@@ -31,7 +31,11 @@ class SubmissionDetailPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          StatusIndicator(label: draft.status.label),
+          StatusIndicator(
+            label: draft.status.displayLabel(
+              online: PollingUnitOfficerStore.instance.isOnline,
+            ),
+          ),
           const SizedBox(height: 16),
           const SectionLabel('REFERENCE'),
           const SizedBox(height: 8),

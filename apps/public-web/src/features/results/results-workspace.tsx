@@ -458,7 +458,9 @@ function ResultsView({
                   <td className="py-3 pr-4 font-semibold text-ink">
                     {formatNumber(data.voterStatistics.totalValidVotes)}
                   </td>
-                  <td className="py-3 font-semibold text-ink">100%</td>
+                  <td className="py-3 font-semibold text-ink">
+                    {data.voterStatistics.totalValidVotes > 0 ? "100%" : "0%"}
+                  </td>
                 </tr>
               </tbody>
             </table>

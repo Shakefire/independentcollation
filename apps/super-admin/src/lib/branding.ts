@@ -1,11 +1,16 @@
+import {
+  PASSWORD_GUIDANCE,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "@election/api-contracts";
+
 /** User-facing product identity for Independent Collation (Super Admin). */
 export const PRODUCT_NAME = "Independent Collation";
 
 export const PRODUCT_DESCRIPTION =
   "Central administration for Independent Collation.";
 
-export const PASSWORD_GUIDANCE =
-  "Use 4–8 characters. Any mix of letters, numbers or symbols is allowed.";
+export { PASSWORD_GUIDANCE, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH };
 
 export const PASSWORD_MESSAGES = {
   tooShort: "Password must be at least 4 characters.",
@@ -17,7 +22,7 @@ export const PASSWORD_MESSAGES = {
 } as const;
 
 export function validateNewPassword(password: string): string | null {
-  if (password.length < 4) return PASSWORD_MESSAGES.tooShort;
-  if (password.length > 8) return PASSWORD_MESSAGES.tooLong;
+  if (password.length < PASSWORD_MIN_LENGTH) return PASSWORD_MESSAGES.tooShort;
+  if (password.length > PASSWORD_MAX_LENGTH) return PASSWORD_MESSAGES.tooLong;
   return null;
 }

@@ -29,7 +29,18 @@ class _OfficerDashboardPageState extends State<OfficerDashboardPage> {
   @override
   void initState() {
     super.initState();
+    PollingUnitOfficerStore.instance.addListener(_onStoreChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    PollingUnitOfficerStore.instance.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _load() async {
@@ -107,7 +118,10 @@ class _OfficerDashboardPageState extends State<OfficerDashboardPage> {
           ),
         ),
         const SizedBox(height: 24),
-        if (election == null && closed == null) ...[
+        if (store.catalogLoading && election == null && closed == null) ...[
+          const SizedBox(height: 24),
+          Center(child: CircularProgressIndicator()),
+        ] else if (election == null && closed == null) ...[
           const SectionLabel('NO ACTIVE ELECTION'),
           const SizedBox(height: 12),
           const Text(

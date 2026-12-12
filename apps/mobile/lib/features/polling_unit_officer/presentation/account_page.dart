@@ -95,7 +95,10 @@ class OfficerAccountPage extends StatelessWidget {
           context,
           icon: Icons.lock_outline,
           title: 'Security and Password',
-          page: ChangePasswordPage(user: user),
+          page: ChangePasswordPage(
+            user: user,
+            onPasswordChanged: onSignOut,
+          ),
         ),
         _tile(
           context,
