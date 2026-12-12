@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ResultsWorkspace } from "@/features/results/results-workspace";
 import { EmptyState } from "@/components/ui/empty-state";
-import { fetchElectionDetail, publicErrorMessage } from "@/lib/public-api";
+import {
+  describePublicFailure,
+  fetchElectionDetail,
+  isUnpublishedResultError,
+} from "@/lib/public-api";
 import { rethrowNextRedirect } from "@/lib/redirect";
 
 export async function generateMetadata({
@@ -53,14 +57,14 @@ export default async function ElectionResultsPage({
     );
   } catch (error) {
     rethrowNextRedirect(error);
-    const message = publicErrorMessage(error);
-    if (message.toLowerCase().includes("not") || message.toLowerCase().includes("published")) {
+    if (isUnpublishedResultError(error)) {
       redirect("/results/unavailable");
     }
+    const failure = describePublicFailure(error);
     return (
       <EmptyState
-        title="Unable to load election"
-        description={message}
+        title={failure.title}
+        description={failure.description}
         actionHref="/"
         actionLabel="Back home"
       />

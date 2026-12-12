@@ -9,9 +9,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingBlock } from "@/components/ui/loading-block";
 import {
   fetchElectionDetail,
+  describePublicFailure,
   fetchPublishedElections,
   formatDate,
-  publicErrorMessage,
 } from "@/lib/public-api";
 
 export function Landing() {
@@ -44,7 +44,7 @@ export function Landing() {
           setContestId(detail.contests[0]?.id ?? "");
         }
       } catch (err) {
-        if (!cancelled) setError(publicErrorMessage(err));
+        if (!cancelled) setError(describePublicFailure(err).description);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -70,7 +70,7 @@ export function Landing() {
       setContestsByElection((current) => ({ ...current, [nextId]: detail.contests }));
       setContestId(detail.contests[0]?.id ?? "");
     } catch (err) {
-      setError(publicErrorMessage(err));
+      setError(describePublicFailure(err).description);
       setContestId("");
     }
   }
@@ -123,7 +123,11 @@ export function Landing() {
       {loading ? <LoadingBlock label="Loading published elections..." /> : null}
       {!loading && error ? (
         <EmptyState
-          title="The results service is temporarily unavailable. Try again."
+          title={
+            error.toLowerCase().includes("could not be reached")
+              ? "The results service is temporarily unavailable. Try again."
+              : "Unable to load published elections."
+          }
           description={error}
           actionHref="/"
           actionLabel="Retry"

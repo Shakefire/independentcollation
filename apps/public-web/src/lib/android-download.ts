@@ -1,4 +1,4 @@
-import { apiBaseUrl } from "@/lib/api";
+import { PRODUCTION_API_BASE_URL, apiBaseUrl } from "@/lib/api";
 
 export type AndroidReleaseMeta = {
   productName: string;
@@ -25,16 +25,24 @@ export type DownloadPhase =
   | "completed"
   | "failed";
 
+function apkApiBase(): string {
+  try {
+    return apiBaseUrl();
+  } catch {
+    return PRODUCTION_API_BASE_URL;
+  }
+}
+
 export function androidApkDownloadUrl(): string {
   const override = process.env.NEXT_PUBLIC_ANDROID_APK_URL?.trim();
   if (override) return override.replace(/\/$/, "");
-  return `${apiBaseUrl()}/api/v1/public/app/android/latest/download`;
+  return `${apkApiBase()}/api/v1/public/app/android/latest/download`;
 }
 
 export function androidApkMetaUrl(): string {
   const override = process.env.NEXT_PUBLIC_ANDROID_APK_META_URL?.trim();
   if (override) return override.replace(/\/$/, "");
-  return `${apiBaseUrl()}/api/v1/public/app/android/latest`;
+  return `${apkApiBase()}/api/v1/public/app/android/latest`;
 }
 
 export async function fetchAndroidReleaseMeta(): Promise<AndroidReleaseMeta> {

@@ -1,4 +1,4 @@
-import { formatNumber } from "@/lib/public-api";
+import { formatCoveragePercent, formatNumber } from "@/lib/public-api";
 
 export function DonutChart({
   submitted,
@@ -28,7 +28,11 @@ export function DonutChart({
         {title}
       </h2>
       <div className="mt-4 flex flex-col items-center gap-5 sm:flex-row sm:items-start">
-        <div className="relative" role="img" aria-label={`${title}: ${percent}%`}>
+        <div
+          className="relative"
+          role="img"
+          aria-label={`${title}: ${formatCoveragePercent(percent, submitted)}`}
+        >
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
             <circle
               cx={size / 2}
@@ -51,7 +55,9 @@ export function DonutChart({
             />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-2xl font-semibold text-ink">{percent}%</span>
+            <span className="text-2xl font-semibold text-ink">
+              {formatCoveragePercent(percent, submitted)}
+            </span>
             <span className="text-xs text-muted">coverage</span>
           </div>
         </div>

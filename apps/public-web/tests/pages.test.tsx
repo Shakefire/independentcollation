@@ -112,7 +112,19 @@ describe("public pages", () => {
     fireEvent.click(screen.getByRole("button", { name: /Download App/i }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Download Independent Collation/i })).toBeTruthy();
-      expect(screen.getByText(/How to install the app/i)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Download APK" })).toBeTruthy();
     });
+    const fetchMock = vi.mocked(fetch);
+    expect(
+      fetchMock.mock.calls.some((call) => String(call[0]).includes("/download")),
+    ).toBe(false);
+
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "Download APK" }));
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Download started" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Download started" }));
+    expect(clicks).toHaveBeenCalledTimes(1);
+    clicks.mockRestore();
   });
 });

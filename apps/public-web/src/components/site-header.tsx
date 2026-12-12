@@ -27,11 +27,7 @@ export function SiteHeader() {
           </button>
         </div>
       </header>
-      <AndroidDownloadPanel
-        open={downloadOpen}
-        onClose={() => setDownloadOpen(false)}
-        autoStart
-      />
+      <AndroidDownloadPanel open={downloadOpen} onClose={() => setDownloadOpen(false)} />
     </>
   );
 }

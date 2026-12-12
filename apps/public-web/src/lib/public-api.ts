@@ -16,15 +16,18 @@ export class PublicApiError extends Error {
   }
 }
 
+import { PRODUCTION_API_BASE_URL } from "@/lib/api";
+
 function apiBaseUrl() {
-  const value = process.env.API_BASE_URL || process.env.NEXT_PUBLIC_API_BASE_URL;
-  if (!value) {
+  const value = (process.env.API_BASE_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
+  if (value) return value.replace(/\/$/, "");
+  if (process.env.NODE_ENV === "test") {
     throw new PublicApiError(0, "CONFIG", "API_BASE_URL is not configured.");
   }
-  return value.replace(/\/$/, "");
+  return PRODUCTION_API_BASE_URL;
 }
 
-export async function publicApi<T>(path: string, init?: RequestInit): Promise<T> {
+async function publicApiOnce<T>(path: string, init?: RequestInit): Promise<T> {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   let response: Response;
   try {
@@ -32,6 +35,7 @@ export async function publicApi<T>(path: string, init?: RequestInit): Promise<T>
       ...init,
       headers: { ...(init?.headers ?? {}) },
       cache: "no-store",
+      signal: init?.signal ?? AbortSignal.timeout(20_000),
     });
   } catch {
     throw new PublicApiError(0, "NETWORK", "The results service could not be reached.");
@@ -54,10 +58,54 @@ export async function publicApi<T>(path: string, init?: RequestInit): Promise<T>
   return (body as { data: T }).data;
 }
 
+export async function publicApi<T>(path: string, init?: RequestInit): Promise<T> {
+  try {
+    return await publicApiOnce<T>(path, init);
+  } catch (error) {
+    const retryable =
+      error instanceof PublicApiError && (error.status === 0 || error.status >= 500);
+    if (!retryable) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return publicApiOnce<T>(path, init);
+  }
+}
+
 export function publicErrorMessage(error: unknown) {
   if (error instanceof PublicApiError) return error.message;
   if (error instanceof Error) return error.message;
   return "The request failed.";
+}
+
+export function describePublicFailure(error: unknown): { title: string; description: string } {
+  if (error instanceof PublicApiError && (error.status === 404 || error.code === "NOT_PUBLISHED" || error.code === "NOT_FOUND")) {
+    return {
+      title: "No published results are available for this request.",
+      description: error.message,
+    };
+  }
+  if (error instanceof PublicApiError && (error.status === 0 || error.code === "NETWORK" || error.status >= 500)) {
+    return {
+      title: "The results service is temporarily unavailable. Try again.",
+      description: error.message,
+    };
+  }
+  return {
+    title: "Unable to load results.",
+    description: publicErrorMessage(error),
+  };
+}
+
+export function isUnpublishedResultError(error: unknown): boolean {
+  return (
+    error instanceof PublicApiError &&
+    (error.status === 404 || error.code === "NOT_PUBLISHED" || error.code === "NOT_FOUND")
+  );
+}
+
+/** One decimal from the API can round a single unit out of 176,846 down to 0. */
+export function formatCoveragePercent(percent: number, submitted: number): string {
+  if (submitted > 0 && percent <= 0) return "<0.1%";
+  return `${percent}%`;
 }
 
 export type PublicElectionList = {

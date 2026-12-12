@@ -10,10 +10,17 @@ export class ApiClientError extends Error {
   }
 }
 
+/** Used when the public site is built without an explicit API URL. */
+export const PRODUCTION_API_BASE_URL =
+  "https://erms-api-production.hassankabeer8935.workers.dev";
+
 export function apiBaseUrl(): string {
-  const value = process.env.NEXT_PUBLIC_API_BASE_URL;
-  if (!value) throw new ApiClientError(0, "CONFIG", "NEXT_PUBLIC_API_BASE_URL is not configured.");
-  return value.replace(/\/$/, "");
+  const value = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
+  if (value) return value.replace(/\/$/, "");
+  if (process.env.NODE_ENV === "test") {
+    throw new ApiClientError(0, "CONFIG", "NEXT_PUBLIC_API_BASE_URL is not configured.");
+  }
+  return PRODUCTION_API_BASE_URL;
 }
 
 export async function readHealth(): Promise<HealthStatus> {

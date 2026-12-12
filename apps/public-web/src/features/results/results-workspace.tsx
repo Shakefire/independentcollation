@@ -17,11 +17,11 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import {
   decodePublicLocation,
   encodePublicLocation,
+  describePublicFailure,
   fetchAggregate,
   fetchPublicEvidence,
   formatDateTime,
   formatNumber,
-  publicErrorMessage,
 } from "@/lib/public-api";
 
 function locationQueryFromLoc(loc: string) {
@@ -113,7 +113,8 @@ export function ResultsWorkspace({
         setEvidence([]);
       }
     } catch (err) {
-      setError(publicErrorMessage(err));
+      const failure = describePublicFailure(err);
+      setError(`${failure.title} ${failure.description}`);
       setData(null);
     } finally {
       setLoading(false);
