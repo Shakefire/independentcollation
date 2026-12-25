@@ -19,7 +19,7 @@ export function coalesce<T>(key: string, load: () => Promise<T>): Promise<T> {
 type MemoryEntry = { expiresAt: number; value: unknown };
 
 const memory = new Map<string, MemoryEntry>();
-const MEMORY_LIMIT = 200;
+const MEMORY_LIMIT = 500;
 
 export function readMemory<T>(key: string): T | null {
   const hit = memory.get(key);
@@ -38,6 +38,28 @@ export function writeMemory<T>(key: string, value: T, ttlMs: number): void {
     if (oldest) memory.delete(oldest);
   }
   memory.set(key, { expiresAt: Date.now() + ttlMs, value });
+}
+
+export function deleteMemoryByPrefix(prefix: string): void {
+  for (const key of memory.keys()) {
+    if (key.startsWith(prefix)) memory.delete(key);
+  }
+}
+
+/** Flush in-isolate public read caches immediately after publication or result mutations. */
+export function invalidatePublicReadCache(electionId?: string, contestId?: string): void {
+  deleteMemoryByPrefix("public-elections|");
+  if (electionId) {
+    deleteMemoryByPrefix(`public-election|${electionId}`);
+    deleteMemoryByPrefix(`public-contests|${electionId}`);
+  }
+  if (electionId && contestId) {
+    deleteMemoryByPrefix(`pub-stamp|${electionId}|${contestId}`);
+    deleteMemoryByPrefix(`public-results|${electionId}|${contestId}|`);
+  } else if (electionId) {
+    deleteMemoryByPrefix(`pub-stamp|${electionId}|`);
+    deleteMemoryByPrefix(`public-results|${electionId}|`);
+  }
 }
 
 export function clearCoalesceState(): void {

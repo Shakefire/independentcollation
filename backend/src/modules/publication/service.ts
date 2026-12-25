@@ -15,6 +15,7 @@ import {
   resultPublications,
   users,
 } from "../../db/schema";
+import { invalidatePublicReadCache } from "../../shared/coalesce";
 import { AppError } from "../../shared/errors";
 import { recordAuditEvent } from "../audit/service";
 import { countActiveSubmissions, expectedPollingUnitsForElection } from "./coverage-count";
@@ -242,6 +243,7 @@ export async function publishContest(
     // Non-fatal.
   }
 
+  invalidatePublicReadCache(body.electionId, body.contestId);
   const [row] = await db.select().from(resultPublications).where(eq(resultPublications.id, id)).limit(1);
   return toDto(database, row!);
 }
@@ -298,6 +300,7 @@ export async function updatePublication(
     outcome: "success",
     detail: { reason: body.reason },
   });
+  invalidatePublicReadCache(row.electionId, row.contestId);
   const [updated] = await db.select().from(resultPublications).where(eq(resultPublications.id, id)).limit(1);
   return toDto(database, updated!);
 }
@@ -345,6 +348,7 @@ export async function withdrawPublication(
     outcome: "success",
     detail: { reason },
   });
+  invalidatePublicReadCache(row.electionId, row.contestId);
   const [updated] = await db.select().from(resultPublications).where(eq(resultPublications.id, id)).limit(1);
   return toDto(database, updated!);
 }

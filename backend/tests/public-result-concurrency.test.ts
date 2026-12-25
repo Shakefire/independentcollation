@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildNationalChildren } from "../src/modules/public/directory-rollup";
-import { clearCoalesceState, coalesce } from "../src/shared/coalesce";
+import {
+  clearCoalesceState,
+  coalesce,
+  invalidatePublicReadCache,
+  readMemory,
+  writeMemory,
+} from "../src/shared/coalesce";
 
 describe("public result concurrency", () => {
   it("runs the loader once for a burst on the same key", async () => {
@@ -45,5 +51,20 @@ describe("public result concurrency", () => {
       ["south-west", 6, 0],
     ]);
     expect(children.reduce((sum, row) => sum + row.publishedPollingUnits, 0)).toBe(1);
+  });
+
+  it("flushes election list, contest stamp, and result entries on invalidatePublicReadCache", () => {
+    clearCoalesceState();
+    writeMemory("public-elections|||1|50", { items: [1] }, 10_000);
+    writeMemory("pub-stamp|el-1|ct-1", { published: true, updatedAt: "t1", stamp: "1:1:t1" }, 10_000);
+    writeMemory("public-results|el-1|ct-1|national||||||t1|1:1:t1", { votes: 10 }, 10_000);
+    writeMemory("public-results|el-2|ct-2|national||||||t1|1:1:t1", { votes: 20 }, 10_000);
+
+    invalidatePublicReadCache("el-1", "ct-1");
+
+    expect(readMemory("public-elections|||1|50")).toBeNull();
+    expect(readMemory("pub-stamp|el-1|ct-1")).toBeNull();
+    expect(readMemory("public-results|el-1|ct-1|national||||||t1|1:1:t1")).toBeNull();
+    expect(readMemory("public-results|el-2|ct-2|national||||||t1|1:1:t1")).toEqual({ votes: 20 });
   });
 });

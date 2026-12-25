@@ -27,6 +27,7 @@ import {
   resultSubmissions,
   users,
 } from "../../db/schema";
+import { invalidatePublicReadCache } from "../../shared/coalesce";
 import { AppError } from "../../shared/errors";
 import { recordAuditEvent } from "../audit/service";
 import {
@@ -866,6 +867,8 @@ export async function submitResult(
     );
   }
 
+  invalidatePublicReadCache(input.electionId, input.contestId);
+
   const votesByPartyId = new Map(input.partyVotes.map((row) => [row.partyId, row.votes]));
   const partyVotes: ResultPartyVoteDto[] = parties.map((p) => ({
     partyId: p.id,
@@ -1105,6 +1108,7 @@ export async function correctSubmission(
     detail: { reason: input.reason, version: nextVersion },
   });
 
+  invalidatePublicReadCache(existing.electionId, existing.contestId);
   const next = await createDb(database)
     .select()
     .from(resultSubmissions)
@@ -1170,6 +1174,7 @@ export async function deleteSubmission(
     detail: { reason },
   });
 
+  invalidatePublicReadCache(existing.electionId, existing.contestId);
   const next = await createDb(database)
     .select()
     .from(resultSubmissions)
