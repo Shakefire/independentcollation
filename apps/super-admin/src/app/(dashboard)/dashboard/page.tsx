@@ -33,10 +33,24 @@ type DashboardOverview = {
   elections: {
     total: number;
     byStatus: { DRAFT: number; OPEN: number; CLOSED: number };
+    byType?: Record<string, number>;
+  };
+  publications?: {
+    published: number;
+    withdrawn: number;
+  };
+  evidence?: {
+    byUploadStatus: Record<string, number>;
+    verified: number;
+    pending: number;
+    failed: number;
+    completeSubmissions: number;
+    pendingSubmissions: number;
   };
   submissions: {
     electionId: string | null;
     total: number;
+    submittedPollingUnits?: number;
     byStatus: Record<string, number>;
     expectedPollingUnits: number;
     outstandingPollingUnits: number;
@@ -44,6 +58,23 @@ type DashboardOverview = {
     coverageNote: string;
     timeline: Array<{ day: string; count: number }>;
   };
+  submissionsByElection?: Array<{
+    electionId: string;
+    electionName: string;
+    electionType: string;
+    status: string;
+    coverageLevel: string;
+    submissionCount: number;
+    submittedPollingUnits: number;
+    publishedContests: number;
+  }>;
+  submissionsByState?: Array<{
+    stateId: string;
+    stateName: string;
+    stateCode: string;
+    submissionCount: number;
+    submittedPollingUnits: number;
+  }>;
   recentActivity: Array<{
     id: string;
     action: string;
@@ -88,11 +119,14 @@ export default function DashboardPage() {
     void load();
   }, [load]);
 
+  const submittedUnits =
+    overview?.submissions.submittedPollingUnits ?? overview?.submissions.total ?? 0;
+
   return (
     <div>
       <PageHeader
         title="Dashboard"
-        description="Authoritative overview of users, geography, elections and result coverage."
+        description="Authoritative overview of users, geography, elections, incoming submissions, evidence, and publication status."
       />
 
       <FilterBar>
@@ -125,20 +159,20 @@ export default function DashboardPage() {
             <StatCard
               label="Open Elections"
               value={formatNumber(overview.elections.byStatus.OPEN)}
-              hint={`${formatNumber(overview.elections.total)} total`}
+              hint={`${formatNumber(overview.elections.total)} total · ${formatNumber(overview.elections.byStatus.CLOSED)} closed`}
               href="/dashboard/elections"
             />
             <StatCard
               label="Submissions"
               value={formatNumber(overview.submissions.total)}
-              hint={`${formatNumber(overview.submissions.outstandingPollingUnits)} outstanding PUs`}
+              hint={`${formatNumber(submittedUnits)} PUs reported · ${formatNumber(overview.submissions.outstandingPollingUnits)} outstanding`}
               href="/dashboard/results"
             />
             <StatCard
-              label="Polling Units"
-              value={formatNumber(overview.geography.pollingUnits)}
-              hint={`${formatNumber(overview.geography.states)} states · ${formatNumber(overview.geography.lgas)} LGAs`}
-              href="/dashboard/geography"
+              label="Published Contests"
+              value={formatNumber(overview.publications?.published ?? 0)}
+              hint={`${formatNumber(overview.publications?.withdrawn ?? 0)} withdrawn · ${formatNumber(overview.evidence?.verified ?? 0)} verified evidence`}
+              href="/dashboard/publication"
             />
           </div>
 
@@ -150,18 +184,21 @@ export default function DashboardPage() {
               <p className="mt-2 text-sm text-muted">{overview.submissions.coverageNote}</p>
               <div className="mt-4">
                 <CoverageMeter
-                  submitted={overview.submissions.total}
+                  submitted={submittedUnits}
                   expected={overview.submissions.expectedPollingUnits}
                 />
               </div>
               <p className="mt-3 text-sm text-ink">
                 Coverage:{" "}
                 <strong>
-                  {formatCoverageLabel(
-                    overview.submissions.coveragePercent,
-                    overview.submissions.total,
-                  )}
+                  {formatCoverageLabel(overview.submissions.coveragePercent, submittedUnits)}
                 </strong>
+                {overview.evidence ? (
+                  <span className="ml-3 text-muted">
+                    Evidence complete: {formatNumber(overview.evidence.completeSubmissions)} ·
+                    pending: {formatNumber(overview.evidence.pendingSubmissions)}
+                  </span>
+                ) : null}
               </p>
             </div>
             <div className="border border-line p-4">
@@ -182,6 +219,105 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
+
+          {overview.elections.byType && Object.keys(overview.elections.byType).length > 0 ? (
+            <div className="mt-6 border border-line p-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+                Elections by type
+              </h2>
+              <div className="mt-3 flex flex-wrap gap-3">
+                {Object.entries(overview.elections.byType).map(([type, count]) => (
+                  <div
+                    key={type}
+                    className="rounded border border-line bg-surface px-3 py-2 text-sm"
+                  >
+                    <span className="text-muted">{type}: </span>
+                    <strong className="text-ink">{formatNumber(count)}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {overview.submissionsByElection && overview.submissionsByElection.length > 0 ? (
+            <div className="mt-6">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+                  Submissions by election
+                </h2>
+                <Link href="/dashboard/collation" className="text-sm font-semibold text-pine hover:underline">
+                  Open collation
+                </Link>
+              </div>
+              <DataTable
+                rows={overview.submissionsByElection}
+                columns={[
+                  {
+                    key: "election",
+                    header: "Election",
+                    render: (row) => (
+                      <Link
+                        href={`/dashboard/elections/${row.electionId}`}
+                        className="font-semibold text-pine hover:underline"
+                      >
+                        {row.electionName}
+                      </Link>
+                    ),
+                  },
+                  { key: "type", header: "Type", render: (row) => row.electionType },
+                  { key: "status", header: "Status", render: (row) => row.status },
+                  {
+                    key: "submissions",
+                    header: "Submissions",
+                    render: (row) => formatNumber(row.submissionCount),
+                  },
+                  {
+                    key: "pus",
+                    header: "Polling Units",
+                    render: (row) => formatNumber(row.submittedPollingUnits),
+                  },
+                  {
+                    key: "published",
+                    header: "Published Contests",
+                    render: (row) => formatNumber(row.publishedContests),
+                  },
+                ]}
+              />
+            </div>
+          ) : null}
+
+          {overview.submissionsByState && overview.submissionsByState.length > 0 ? (
+            <div className="mt-6">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+                  Submissions by state
+                </h2>
+                <Link href="/dashboard/results" className="text-sm font-semibold text-pine hover:underline">
+                  Browse results
+                </Link>
+              </div>
+              <DataTable
+                rows={overview.submissionsByState}
+                columns={[
+                  {
+                    key: "state",
+                    header: "State",
+                    render: (row) => `${row.stateName} (${row.stateCode})`,
+                  },
+                  {
+                    key: "submissions",
+                    header: "Submissions",
+                    render: (row) => formatNumber(row.submissionCount),
+                  },
+                  {
+                    key: "pus",
+                    header: "Submitted PUs",
+                    render: (row) => formatNumber(row.submittedPollingUnits),
+                  },
+                ]}
+              />
+            </div>
+          ) : null}
 
           <div className="mt-6">
             <div className="mb-3 flex items-center justify-between gap-3">

@@ -111,12 +111,14 @@ export async function collationSummary(database: D1Database, query: GeoScope & {
       submittedPollingUnits: number;
     }>();
 
-  let expected = (await expectedPollingUnitsForElection(database, query.electionId)).expected;
+  let expected = (
+    await expectedPollingUnitsForElection(database, query.electionId, query.contestId)
+  ).expected;
   // Narrow expected PUs when a sub-national scope is selected.
-  // Limited elections only count polling units inside their coverage.
+  // Limited elections/contests only count polling units inside their coverage.
   if (query.level !== "national") {
     const { where, binds: scopeBinds } = locationFilters(query);
-    const coverage = await loadCoverageConstraint(database, query.electionId);
+    const coverage = await loadCoverageConstraint(database, query.electionId, query.contestId);
     const scopeWhere = where.length ? `WHERE ${where.join(" AND ")}${coverage.sql}` : "";
     const scoped = await database
       .prepare(
@@ -193,7 +195,7 @@ export async function collationOutstanding(
     "NOT EXISTS (\n      SELECT 1 FROM result_submissions rs\n      WHERE rs.polling_unit_id = pu.id\n        AND rs.election_id = ?\n        AND rs.contest_id = ?\n        AND rs.status IN ('SUBMITTED', 'CORRECTED')\n    )",
   ];
   const binds: unknown[] = [query.electionId, query.contestId];
-  const coverage = await loadCoverageConstraint(database, query.electionId);
+  const coverage = await loadCoverageConstraint(database, query.electionId, query.contestId);
   if (coverage.sql) {
     where.push(coverage.sql.trim().replace(/^AND\s+/, ""));
     binds.push(...coverage.binds);
@@ -273,75 +275,129 @@ export async function collationBreakdown(
   },
 ) {
   await assertElectionContest(database, query.electionId, query.contestId);
+  const coverage = await loadCoverageConstraint(database, query.electionId, query.contestId);
 
   if (query.parentLevel === "state") {
     if (!query.stateId) {
       throw new AppError(400, "STATE_REQUIRED", "stateId is required for state breakdown.");
     }
-    const countRow = await database
-      .prepare(`SELECT COUNT(*) AS total FROM geo_lgas WHERE state_id = ?`)
-      .bind(query.stateId)
-      .first<{ total: number }>();
     const offset = (query.page - 1) * query.pageSize;
     const rows = await database
       .prepare(
         `SELECT l.id AS id, l.name AS name, l.code AS code,
-                (SELECT COUNT(*) FROM geo_polling_units pu
-                 JOIN geo_wards w ON w.id = pu.ward_id
-                 WHERE w.lga_id = l.id) AS expected,
-                (SELECT COUNT(DISTINCT rs.polling_unit_id) FROM result_submissions rs
-                 JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
-                 JOIN geo_wards w ON w.id = pu.ward_id
-                 WHERE w.lga_id = l.id
-                   AND rs.election_id = ? AND rs.contest_id = ?
-                   AND rs.status IN ('SUBMITTED', 'CORRECTED')) AS submitted
+                COUNT(pu.id) AS expected
          FROM geo_lgas l
-         WHERE l.state_id = ?
+         JOIN geo_wards w ON w.lga_id = l.id
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         JOIN geo_states s ON s.id = l.state_id
+         WHERE l.state_id = ?${coverage.sql}
+         GROUP BY l.id
          ORDER BY l.name COLLATE NOCASE
          LIMIT ? OFFSET ?`,
       )
-      .bind(query.electionId, query.contestId, query.stateId, query.pageSize, offset)
-      .all<{ id: string; name: string; code: string; expected: number; submitted: number }>();
-    return mapBreakdown(query, Number(countRow?.total ?? 0), rows.results ?? []);
+      .bind(query.stateId, ...coverage.binds, query.pageSize, offset)
+      .all<{ id: string; name: string; code: string; expected: number }>();
+    const countRow = await database
+      .prepare(
+        `SELECT COUNT(DISTINCT l.id) AS total
+         FROM geo_lgas l
+         JOIN geo_wards w ON w.lga_id = l.id
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         JOIN geo_states s ON s.id = l.state_id
+         WHERE l.state_id = ?${coverage.sql}`,
+      )
+      .bind(query.stateId, ...coverage.binds)
+      .first<{ total: number }>();
+    const submittedRows = await database
+      .prepare(
+        `SELECT w.lga_id AS id, COUNT(DISTINCT rs.polling_unit_id) AS submitted
+         FROM result_submissions rs
+         JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+         JOIN geo_wards w ON w.id = pu.ward_id
+         JOIN geo_lgas l ON l.id = w.lga_id
+         WHERE l.state_id = ?
+           AND rs.election_id = ? AND rs.contest_id = ?
+           AND rs.status IN ('SUBMITTED', 'CORRECTED')
+         GROUP BY w.lga_id`,
+      )
+      .bind(query.stateId, query.electionId, query.contestId)
+      .all<{ id: string; submitted: number }>();
+    const subMap = new Map((submittedRows.results ?? []).map((r) => [r.id, Number(r.submitted)]));
+    return mapBreakdown(
+      query,
+      Number(countRow?.total ?? 0),
+      (rows.results ?? []).map((r) => ({ ...r, submitted: subMap.get(r.id) ?? 0 })),
+    );
   }
 
   if (query.parentLevel === "lga") {
     if (!query.lgaId) {
       throw new AppError(400, "LGA_REQUIRED", "lgaId is required for LGA breakdown.");
     }
-    const countRow = await database
-      .prepare(`SELECT COUNT(*) AS total FROM geo_wards WHERE lga_id = ?`)
-      .bind(query.lgaId)
-      .first<{ total: number }>();
     const offset = (query.page - 1) * query.pageSize;
     const rows = await database
       .prepare(
         `SELECT w.id AS id, w.name AS name, w.code AS code,
-                (SELECT COUNT(*) FROM geo_polling_units pu WHERE pu.ward_id = w.id) AS expected,
-                (SELECT COUNT(DISTINCT rs.polling_unit_id) FROM result_submissions rs
-                 JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
-                 WHERE pu.ward_id = w.id
-                   AND rs.election_id = ? AND rs.contest_id = ?
-                   AND rs.status IN ('SUBMITTED', 'CORRECTED')) AS submitted
+                COUNT(pu.id) AS expected
          FROM geo_wards w
-         WHERE w.lga_id = ?
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         JOIN geo_lgas l ON l.id = w.lga_id
+         JOIN geo_states s ON s.id = l.state_id
+         WHERE w.lga_id = ?${coverage.sql}
+         GROUP BY w.id
          ORDER BY w.name COLLATE NOCASE
          LIMIT ? OFFSET ?`,
       )
-      .bind(query.electionId, query.contestId, query.lgaId, query.pageSize, offset)
-      .all<{ id: string; name: string; code: string; expected: number; submitted: number }>();
-    return mapBreakdown(query, Number(countRow?.total ?? 0), rows.results ?? []);
+      .bind(query.lgaId, ...coverage.binds, query.pageSize, offset)
+      .all<{ id: string; name: string; code: string; expected: number }>();
+    const countRow = await database
+      .prepare(
+        `SELECT COUNT(DISTINCT w.id) AS total
+         FROM geo_wards w
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         JOIN geo_lgas l ON l.id = w.lga_id
+         JOIN geo_states s ON s.id = l.state_id
+         WHERE w.lga_id = ?${coverage.sql}`,
+      )
+      .bind(query.lgaId, ...coverage.binds)
+      .first<{ total: number }>();
+    const submittedRows = await database
+      .prepare(
+        `SELECT pu.ward_id AS id, COUNT(DISTINCT rs.polling_unit_id) AS submitted
+         FROM result_submissions rs
+         JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+         JOIN geo_wards w ON w.id = pu.ward_id
+         WHERE w.lga_id = ?
+           AND rs.election_id = ? AND rs.contest_id = ?
+           AND rs.status IN ('SUBMITTED', 'CORRECTED')
+         GROUP BY pu.ward_id`,
+      )
+      .bind(query.lgaId, query.electionId, query.contestId)
+      .all<{ id: string; submitted: number }>();
+    const subMap = new Map((submittedRows.results ?? []).map((r) => [r.id, Number(r.submitted)]));
+    return mapBreakdown(
+      query,
+      Number(countRow?.total ?? 0),
+      (rows.results ?? []).map((r) => ({ ...r, submitted: subMap.get(r.id) ?? 0 })),
+    );
   }
 
   // ward → polling units
   if (!query.wardId) {
     throw new AppError(400, "WARD_REQUIRED", "wardId is required for ward breakdown.");
   }
-  const countRow = await database
-    .prepare(`SELECT COUNT(*) AS total FROM geo_polling_units WHERE ward_id = ?`)
-    .bind(query.wardId)
-    .first<{ total: number }>();
   const offset = (query.page - 1) * query.pageSize;
+  const countRow = await database
+    .prepare(
+      `SELECT COUNT(*) AS total
+       FROM geo_polling_units pu
+       JOIN geo_wards w ON w.id = pu.ward_id
+       JOIN geo_lgas l ON l.id = w.lga_id
+       JOIN geo_states s ON s.id = l.state_id
+       WHERE pu.ward_id = ?${coverage.sql}`,
+    )
+    .bind(query.wardId, ...coverage.binds)
+    .first<{ total: number }>();
   const rows = await database
     .prepare(
       `SELECT pu.id AS id, pu.name AS name, pu.code AS code,
@@ -351,11 +407,14 @@ export async function collationBreakdown(
                  AND rs.election_id = ? AND rs.contest_id = ?
                  AND rs.status IN ('SUBMITTED', 'CORRECTED')) AS submitted
        FROM geo_polling_units pu
-       WHERE pu.ward_id = ?
+       JOIN geo_wards w ON w.id = pu.ward_id
+       JOIN geo_lgas l ON l.id = w.lga_id
+       JOIN geo_states s ON s.id = l.state_id
+       WHERE pu.ward_id = ?${coverage.sql}
        ORDER BY pu.code COLLATE NOCASE, pu.name COLLATE NOCASE
        LIMIT ? OFFSET ?`,
     )
-    .bind(query.electionId, query.contestId, query.wardId, query.pageSize, offset)
+    .bind(query.electionId, query.contestId, query.wardId, ...coverage.binds, query.pageSize, offset)
     .all<{ id: string; name: string; code: string; expected: number; submitted: number }>();
   return mapBreakdown(query, Number(countRow?.total ?? 0), rows.results ?? []);
 }

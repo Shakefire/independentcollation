@@ -9,9 +9,10 @@ export function coalesce<T>(key: string, load: () => Promise<T>): Promise<T> {
   if (existing) return existing;
   const created = Promise.resolve().then(load);
   flights.set(key, created);
-  void created.finally(() => {
+  const cleanup = () => {
     if (flights.get(key) === created) flights.delete(key);
-  });
+  };
+  created.then(cleanup, cleanup);
   return created;
 }
 

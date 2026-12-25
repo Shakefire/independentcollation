@@ -40,6 +40,22 @@ function withCacheHeaders(
   c.header("Vary", "Accept-Encoding");
 }
 
+async function readContestVersionStamp(
+  database: D1Database,
+  electionId: string,
+  contestId: string,
+): Promise<string> {
+  const row = await database
+    .prepare(
+      `SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS m, COALESCE(SUM(version), 0) AS v
+       FROM result_submissions
+       WHERE election_id = ? AND contest_id = ? AND status IN ('SUBMITTED', 'CORRECTED')`,
+    )
+    .bind(electionId, contestId)
+    .first<{ c: number; m: string; v: number }>();
+  return `${Number(row?.c ?? 0)}:${Number(row?.v ?? 0)}:${row?.m ?? ""}`;
+}
+
 publicRoutes.get("/elections", async (c) => {
   const query = parseQuery(publicListQuerySchema, {
     search: c.req.query("search") ?? undefined,
@@ -47,7 +63,8 @@ publicRoutes.get("/elections", async (c) => {
     page: c.req.query("page") ?? undefined,
     pageSize: c.req.query("pageSize") ?? undefined,
   });
-  const data = await listPublicElections(c.env.DB, query);
+  const key = `public-elections|${query.search ?? ""}|${query.electionType ?? ""}|${query.page}|${query.pageSize}`;
+  const data = await coalesce(key, () => listPublicElections(c.env.DB, query));
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
   return ok(c, data);
 });
@@ -56,7 +73,9 @@ publicRoutes.get("/elections/:electionId", async (c) => {
   const { electionId } = parseOrThrow(electionIdParamSchema, {
     electionId: c.req.param("electionId"),
   });
-  const data = await getPublicElection(c.env.DB, electionId);
+  const data = await coalesce(`public-election|${electionId}`, () =>
+    getPublicElection(c.env.DB, electionId),
+  );
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
   return ok(c, data);
 });
@@ -87,11 +106,13 @@ publicRoutes.get("/elections/:electionId/contests/:contestId/results", async (c)
   let cacheState: "hit" | "miss" = "miss";
   const data = edgeCache
     ? await (async () => {
-        const publication = await getActivePublication(
-          c.env.DB,
-          params.electionId,
-          params.contestId,
-        );
+        const [publication, submissionStamp] = await Promise.all([
+          getActivePublication(c.env.DB, params.electionId, params.contestId),
+          readContestVersionStamp(c.env.DB, params.electionId, params.contestId),
+        ]);
+        if (!publication) {
+          throw new AppError(404, "NOT_PUBLISHED", "This contest is not publicly published.");
+        }
         const key = [
           "public-results",
           params.electionId,
@@ -102,7 +123,8 @@ publicRoutes.get("/elections/:electionId/contests/:contestId/results", async (c)
           query.lgaId ?? "",
           query.wardId ?? "",
           query.pollingUnitId ?? "",
-          publication?.updatedAt ?? "unpublished",
+          publication.updatedAt,
+          submissionStamp,
         ].join("|");
         const hit = readMemory<Awaited<ReturnType<typeof getPublicAggregate>>>(key);
         if (hit) {

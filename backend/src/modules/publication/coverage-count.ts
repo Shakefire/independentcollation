@@ -1,40 +1,16 @@
 import { eq } from "drizzle-orm";
 import { createDb } from "../../db/client";
-import { electionCoverageItems, elections } from "../../db/schema";
+import { contestCoverageItems, electionCoverageItems, elections } from "../../db/schema";
 
-/**
- * Expected polling units for an election using the same coverage rules as the admin dashboard.
- */
-export async function expectedPollingUnitsForElection(
+type GeoItem = { geoType: string; geoId: string };
+
+async function countPollingUnitsForItems(
   database: D1Database,
-  electionId: string,
+  level: string,
+  items: GeoItem[],
 ): Promise<{ expected: number; note: string }> {
-  const db = createDb(database);
-  const totalRow = await database
-    .prepare("SELECT COUNT(*) AS c FROM geo_polling_units")
-    .first<{ c: number }>();
-  const nationalTotal = Number(totalRow?.c ?? 0);
-
-  const electionRows = await db.select().from(elections).where(eq(elections.id, electionId)).limit(1);
-  const election = electionRows[0];
-  if (!election) {
-    return { expected: 0, note: "Election not found." };
-  }
-
-  const coverage = await db
-    .select()
-    .from(electionCoverageItems)
-    .where(eq(electionCoverageItems.electionId, electionId));
-
-  if (election.coverageLevel === "national" || coverage.length === 0) {
-    return {
-      expected: nationalTotal,
-      note: "Election coverage is national (or empty items). Expected PUs = all polling units.",
-    };
-  }
-
-  if (election.coverageLevel === "regional") {
-    const regionIds = coverage.filter((i) => i.geoType === "region").map((i) => i.geoId);
+  if (level === "regional" || level === "region") {
+    const regionIds = items.filter((i) => i.geoType === "region").map((i) => i.geoId);
     if (!regionIds.length) return { expected: 0, note: "No region coverage items." };
     const row = await database
       .prepare(
@@ -53,8 +29,8 @@ export async function expectedPollingUnitsForElection(
     };
   }
 
-  if (election.coverageLevel === "state") {
-    const stateIds = coverage.filter((i) => i.geoType === "state").map((i) => i.geoId);
+  if (level === "state") {
+    const stateIds = items.filter((i) => i.geoType === "state").map((i) => i.geoId);
     if (!stateIds.length) return { expected: 0, note: "No state coverage items." };
     const row = await database
       .prepare(
@@ -72,8 +48,8 @@ export async function expectedPollingUnitsForElection(
     };
   }
 
-  if (election.coverageLevel === "lga") {
-    const lgaIds = coverage.filter((i) => i.geoType === "lga").map((i) => i.geoId);
+  if (level === "lga") {
+    const lgaIds = items.filter((i) => i.geoType === "lga").map((i) => i.geoId);
     if (!lgaIds.length) return { expected: 0, note: "No LGA coverage items." };
     const row = await database
       .prepare(
@@ -90,8 +66,8 @@ export async function expectedPollingUnitsForElection(
     };
   }
 
-  if (election.coverageLevel === "ward") {
-    const wardIds = coverage.filter((i) => i.geoType === "ward").map((i) => i.geoId);
+  if (level === "ward") {
+    const wardIds = items.filter((i) => i.geoType === "ward").map((i) => i.geoId);
     if (!wardIds.length) return { expected: 0, note: "No ward coverage items." };
     const row = await database
       .prepare(
@@ -107,15 +83,62 @@ export async function expectedPollingUnitsForElection(
     };
   }
 
-  if (election.coverageLevel === "polling_unit") {
-    const count = coverage.filter((i) => i.geoType === "polling_unit").length;
+  if (level === "polling_unit") {
+    const count = items.filter((i) => i.geoType === "polling_unit").length;
     return {
       expected: count,
       note: "Expected PUs = explicit polling-unit coverage items.",
     };
   }
 
-  return { expected: nationalTotal, note: "Fallback to national polling-unit count." };
+  return { expected: 0, note: "Unsupported coverage level." };
+}
+
+/**
+ * Expected polling units for an election (or narrowed contest coverage when contestId has
+ * explicit contest_coverage_items). Avoids scanning all 176k polling units for sub-national scopes.
+ */
+export async function expectedPollingUnitsForElection(
+  database: D1Database,
+  electionId: string,
+  contestId?: string,
+): Promise<{ expected: number; note: string }> {
+  const db = createDb(database);
+
+  const electionRows = await db.select().from(elections).where(eq(elections.id, electionId)).limit(1);
+  const election = electionRows[0];
+  if (!election) {
+    return { expected: 0, note: "Election not found." };
+  }
+
+  // Contest-level coverage narrows beyond election coverage (guaranteed subset by election validation).
+  if (contestId) {
+    const contestItems = await db
+      .select({ geoType: contestCoverageItems.geoType, geoId: contestCoverageItems.geoId })
+      .from(contestCoverageItems)
+      .where(eq(contestCoverageItems.contestId, contestId));
+    if (contestItems.length > 0) {
+      const geoType = contestItems[0]!.geoType;
+      return countPollingUnitsForItems(database, geoType, contestItems);
+    }
+  }
+
+  const coverage = await db
+    .select({ geoType: electionCoverageItems.geoType, geoId: electionCoverageItems.geoId })
+    .from(electionCoverageItems)
+    .where(eq(electionCoverageItems.electionId, electionId));
+
+  if (election.coverageLevel === "national" || coverage.length === 0) {
+    const totalRow = await database
+      .prepare("SELECT COUNT(*) AS c FROM geo_polling_units")
+      .first<{ c: number }>();
+    return {
+      expected: Number(totalRow?.c ?? 0),
+      note: "Election coverage is national (or empty items). Expected PUs = all polling units.",
+    };
+  }
+
+  return countPollingUnitsForItems(database, election.coverageLevel, coverage);
 }
 
 export async function countActiveSubmissions(
@@ -156,7 +179,7 @@ export async function countActiveSubmissions(
 
   const row = await database
     .prepare(
-      `SELECT COUNT(*) AS c
+      `SELECT COUNT(DISTINCT rs.polling_unit_id) AS c
        FROM result_submissions rs
        JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
        JOIN geo_wards w ON w.id = pu.ward_id
@@ -170,9 +193,9 @@ export async function countActiveSubmissions(
 }
 
 /**
- * SQL fragment that limits polling-unit counts to an election's coverage.
- * National elections, and elections with no coverage rows, return an empty fragment
- * so existing full-directory queries stay unchanged.
+ * SQL fragment that limits polling-unit counts to an election's (or contest's) coverage.
+ * National elections with no contest coverage return an empty fragment so full-directory
+ * queries stay unchanged.
  * The fragment uses aliases pu, w, l, and s and must be appended after a WHERE clause.
  */
 export type CoverageConstraint = {
@@ -180,10 +203,69 @@ export type CoverageConstraint = {
   binds: string[];
 };
 
+function buildConstraintForIds(
+  geoType: string,
+  ids: string[],
+  fallbackTable: "election" | "contest",
+  ownerId: string,
+): CoverageConstraint {
+  const column: Record<string, string> = {
+    region: "s.region_id",
+    state: "l.state_id",
+    lga: "w.lga_id",
+    ward: "pu.ward_id",
+    polling_unit: "pu.id",
+  };
+  const columnName = column[geoType];
+  if (!columnName || ids.length === 0) return { sql: " AND 1 = 0", binds: [] };
+  if (ids.length > 80) {
+    const table =
+      fallbackTable === "contest" ? "contest_coverage_items" : "election_coverage_items";
+    const fk = fallbackTable === "contest" ? "contest_id" : "election_id";
+    return {
+      sql: ` AND EXISTS (
+        SELECT 1 FROM ${table} i
+        WHERE i.${fk} = ?
+          AND (
+            (i.geo_type = 'polling_unit' AND i.geo_id = pu.id)
+            OR (i.geo_type = 'ward' AND i.geo_id = pu.ward_id)
+            OR (i.geo_type = 'lga' AND i.geo_id = w.lga_id)
+            OR (i.geo_type = 'state' AND i.geo_id = l.state_id)
+            OR (i.geo_type = 'region' AND i.geo_id = s.region_id)
+          )
+      )`,
+      binds: [ownerId],
+    };
+  }
+  return {
+    sql: ` AND ${columnName} IN (${ids.map(() => "?").join(",")})`,
+    binds: ids,
+  };
+}
+
 export async function loadCoverageConstraint(
   database: D1Database,
   electionId: string,
+  contestId?: string,
 ): Promise<CoverageConstraint> {
+  // Prefer explicit contest coverage items when present (validated subset of election coverage).
+  if (contestId) {
+    const contestItems = await database
+      .prepare(
+        `SELECT geo_type AS geoType, geo_id AS geoId
+         FROM contest_coverage_items
+         WHERE contest_id = ?`,
+      )
+      .bind(contestId)
+      .all<{ geoType: string; geoId: string }>();
+    const rows = contestItems.results ?? [];
+    if (rows.length > 0) {
+      const geoType = rows[0]!.geoType;
+      const ids = rows.filter((r) => r.geoType === geoType).map((r) => r.geoId);
+      return buildConstraintForIds(geoType, ids, "contest", contestId);
+    }
+  }
+
   const row = await database
     .prepare(
       `SELECT e.coverage_level AS coverageLevel,
@@ -206,33 +288,5 @@ export async function loadCoverageConstraint(
     .bind(electionId, geoType)
     .all<{ geoId: string }>();
   const ids = (items.results ?? []).map((item) => item.geoId);
-  const column: Record<string, string> = {
-    region: "s.region_id",
-    state: "l.state_id",
-    lga: "w.lga_id",
-    ward: "pu.ward_id",
-    polling_unit: "pu.id",
-  };
-  const columnName = column[geoType];
-  if (!columnName || ids.length === 0) return { sql: " AND 1 = 0", binds: [] };
-  if (ids.length > 80) {
-    return {
-      sql: ` AND EXISTS (
-        SELECT 1 FROM election_coverage_items i
-        WHERE i.election_id = ?
-          AND (
-            (i.geo_type = 'polling_unit' AND i.geo_id = pu.id)
-            OR (i.geo_type = 'ward' AND i.geo_id = pu.ward_id)
-            OR (i.geo_type = 'lga' AND i.geo_id = w.lga_id)
-            OR (i.geo_type = 'state' AND i.geo_id = l.state_id)
-            OR (i.geo_type = 'region' AND i.geo_id = s.region_id)
-          )
-      )`,
-      binds: [electionId],
-    };
-  }
-  return {
-    sql: ` AND ${columnName} IN (${ids.map(() => "?").join(",")})`,
-    binds: ids,
-  };
+  return buildConstraintForIds(geoType, ids, "election", electionId);
 }

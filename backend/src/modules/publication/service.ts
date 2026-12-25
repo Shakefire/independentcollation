@@ -40,7 +40,7 @@ async function toDto(
     throw new AppError(404, "NOT_FOUND", "Publication election or contest is missing.");
   }
   const submitted = await countActiveSubmissions(database, row.electionId, row.contestId);
-  const expected = await expectedPollingUnitsForElection(database, row.electionId);
+  const expected = await expectedPollingUnitsForElection(database, row.electionId, row.contestId);
   return {
     id: row.id,
     electionId: row.electionId,
@@ -366,7 +366,7 @@ export async function getPublicationEligibility(
     .limit(1);
   if (!contest) throw new AppError(404, "NOT_FOUND", "Contest not found.");
   const submitted = await countActiveSubmissions(database, electionId, contestId);
-  const expected = await expectedPollingUnitsForElection(database, electionId);
+  const expected = await expectedPollingUnitsForElection(database, electionId, contestId);
   const [active] = await db
     .select()
     .from(resultPublications)

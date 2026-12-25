@@ -127,4 +127,82 @@ describe("public pages", () => {
     expect(clicks).toHaveBeenCalledTimes(1);
     clicks.mockRestore();
   });
+
+  it("displays multiple published elections and filters by election type", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/public/elections?")) {
+          return Response.json({
+            success: true,
+            data: {
+              total: 3,
+              page: 1,
+              pageSize: 50,
+              items: [
+                {
+                  id: "el-pres",
+                  name: "SIM Presidential",
+                  electionType: "Presidential Election",
+                  electionDate: "2026-12-25",
+                  year: 2026,
+                  coverageLevel: "national",
+                  description: null,
+                  publishedContestCount: 1,
+                  latestPublishedAt: new Date().toISOString(),
+                  latestUpdatedAt: new Date().toISOString(),
+                },
+                {
+                  id: "el-gov",
+                  name: "SIM Lagos Governorship",
+                  electionType: "Governorship Election",
+                  electionDate: "2026-12-25",
+                  year: 2026,
+                  coverageLevel: "state",
+                  description: null,
+                  publishedContestCount: 1,
+                  latestPublishedAt: new Date().toISOString(),
+                  latestUpdatedAt: new Date().toISOString(),
+                },
+                {
+                  id: "el-lga",
+                  name: "SIM Ikeja LGA Chair",
+                  electionType: "Local Government Election",
+                  electionDate: "2026-12-25",
+                  year: 2026,
+                  coverageLevel: "lga",
+                  description: null,
+                  publishedContestCount: 1,
+                  latestPublishedAt: new Date().toISOString(),
+                  latestUpdatedAt: new Date().toISOString(),
+                },
+              ],
+              updatedAt: new Date().toISOString(),
+              cacheControl: "public, max-age=30",
+            },
+          });
+        }
+        if (url.includes("/public/elections/el-pres")) {
+          return Response.json({
+            success: true,
+            data: {
+              election: { id: "el-pres", name: "SIM Presidential" },
+              contests: [{ id: "c-pres", electionId: "el-pres", name: "President" }],
+            },
+          });
+        }
+        return Response.json({ success: false }, { status: 404 });
+      }),
+    );
+
+    render(<Landing />);
+    await waitFor(() => {
+      expect(screen.getByText(/Showing 3 of 3 published elections/i)).toBeTruthy();
+    });
+    expect(screen.getByRole("tab", { name: /Governorship Election \(1\)/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Governorship Election \(1\)/i }));
+    expect(screen.getByText(/Showing 1 of 3 published elections/i)).toBeTruthy();
+    expect(screen.getAllByText("SIM Lagos Governorship").length).toBeGreaterThanOrEqual(1);
+  });
 });

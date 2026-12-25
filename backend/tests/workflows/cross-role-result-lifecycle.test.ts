@@ -618,7 +618,7 @@ describe.sequential("cross-role result lifecycle", () => {
       [{ level: "lga", lgaId: GEO.lgaA1 }, "l.id = ?", [GEO.lgaA1], 5, 16],
       [{ level: "lga", lgaId: GEO.lgaA2 }, "l.id = ?", [GEO.lgaA2], 1, 0],
       [{ level: "state", stateId: GEO.stateA }, "l.state_id = ?", [GEO.stateA], 6, 16],
-      [{ level: "state", stateId: GEO.stateB }, "l.state_id = ?", [GEO.stateB], 1, 0],
+      [{ level: "state", stateId: GEO.stateB }, "l.state_id = ?", [GEO.stateB], 0, 0],
     ];
     for (const [query, sql, binds, expectedUnits, valid] of scopes) {
       const view = await summary(world.admin.token, world.governorId, query);

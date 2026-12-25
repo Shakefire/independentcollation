@@ -22,6 +22,7 @@ export function Landing() {
   >({});
   const [electionId, setElectionId] = useState("");
   const [contestId, setContestId] = useState("");
+  const [selectedType, setSelectedType] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +59,17 @@ export function Landing() {
     () => contestsByElection[electionId] ?? [],
     [contestsByElection, electionId],
   );
+
+  const electionTypes = useMemo(() => {
+    const seen = new Set<string>();
+    for (const item of elections) seen.add(item.electionType);
+    return [...seen];
+  }, [elections]);
+
+  const filteredElections = useMemo(() => {
+    if (selectedType === "all") return elections;
+    return elections.filter((item) => item.electionType === selectedType);
+  }, [elections, selectedType]);
 
   async function onElectionChange(nextId: string) {
     setElectionId(nextId);
@@ -187,10 +199,61 @@ export function Landing() {
       ) : null}
 
       <section className="mt-12">
-        <h2 className="font-serif text-2xl text-ink">Published Elections</h2>
-        <p className="mt-2 text-sm text-muted">
-          Only elections with an active publication appear here.
-        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-serif text-2xl text-ink">Published Elections</h2>
+            <p className="mt-2 text-sm text-muted">
+              Only elections with an active publication appear here.
+            </p>
+          </div>
+          {elections.length > 0 ? (
+            <p className="text-sm text-muted">
+              Showing {filteredElections.length} of {elections.length} published election
+              {elections.length === 1 ? "" : "s"}
+            </p>
+          ) : null}
+        </div>
+        {electionTypes.length > 1 ? (
+          <div
+            className="mt-4 flex flex-wrap gap-2"
+            role="tablist"
+            aria-label="Filter published elections by type"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedType === "all"}
+              onClick={() => setSelectedType("all")}
+              className={`min-h-9 rounded border px-3 text-xs font-semibold ${
+                selectedType === "all"
+                  ? "border-pine bg-pine text-white"
+                  : "border-line bg-white text-ink hover:bg-surface"
+              }`}
+            >
+              All ({elections.length})
+            </button>
+            {electionTypes.map((type) => {
+              const count = elections.filter((item) => item.electionType === type).length;
+              const active = selectedType === type;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedType(type)}
+                  className={`min-h-9 rounded border px-3 text-xs font-semibold ${
+                    active
+                      ? "border-pine bg-pine text-white"
+                      : "border-line bg-white text-ink hover:bg-surface"
+                  }`}
+                >
+                  {type} ({count})
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         {!loading && elections.length === 0 ? (
           <EmptyState
             title="No published elections are available yet."
@@ -198,20 +261,27 @@ export function Landing() {
           />
         ) : null}
         <ul className="mt-6 space-y-3">
-          {elections.map((election) => (
-            <li key={election.id} className="rounded border border-line p-4">
+          {filteredElections.map((election) => (
+            <li key={election.id} className="rounded border border-line bg-white p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="font-semibold text-ink">{election.name}</p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded bg-surface px-2 py-0.5 text-xs font-semibold text-pine">
+                      {election.electionType}
+                    </span>
+                    <span className="inline-flex items-center rounded border border-line px-2 py-0.5 text-xs text-muted capitalize">
+                      {election.coverageLevel.replace("_", " ")} scope
+                    </span>
+                  </div>
+                  <p className="mt-2 font-semibold text-ink">{election.name}</p>
                   <p className="mt-1 text-sm text-muted">
-                    {election.electionType} · {formatDate(election.electionDate)} ·{" "}
-                    {election.publishedContestCount} published contest
-                    {election.publishedContestCount === 1 ? "" : "s"}
+                    {formatDate(election.electionDate)} · {election.publishedContestCount} published
+                    contest{election.publishedContestCount === 1 ? "" : "s"}
                   </p>
                 </div>
                 <Link
                   href={`/results/${election.id}`}
-                  className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-pine"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold text-pine"
                 >
                   Explore results <ArrowRightIcon size={16} />
                 </Link>

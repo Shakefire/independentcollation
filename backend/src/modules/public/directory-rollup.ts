@@ -21,10 +21,25 @@ export type RegionDirectory = {
   total: number;
 };
 
+export type GeoChildCountRow = {
+  id: string;
+  name: string;
+  code: string;
+  expectedPollingUnits: number;
+};
+
+export type GeoChildDirectory = {
+  rows: GeoChildCountRow[];
+  total: number;
+};
+
 const DIRECTORY_KEY = "geo-region-counts-v1";
 const EDGE_URL = "https://erms-internal.local/geo-region-counts-v1";
 
 let productionDirectory: RegionDirectory | null = null;
+const productionStateDirs = new Map<string, GeoChildDirectory>();
+const productionLgaDirs = new Map<string, GeoChildDirectory>();
+const productionWardDirs = new Map<string, GeoChildDirectory>();
 
 export function buildNationalChildren(
   directory: RegionDirectory,
@@ -96,7 +111,7 @@ async function writeEdgeDirectory(directory: RegionDirectory): Promise<void> {
   }
 }
 
-/** One grouped geography read per isolate burst. Production keeps the result. */
+/** One grouped geography read per isolate burst. Production keeps the static directory counts. */
 export function loadRegionDirectory(
   database: D1Database,
   options?: { edgeCache?: boolean },
@@ -116,5 +131,122 @@ export function loadRegionDirectory(
       await writeEdgeDirectory(directory);
     }
     return directory;
+  });
+}
+
+/** Static state PU counts within a region (no join to result_submissions). */
+export function loadStateDirectory(
+  database: D1Database,
+  regionId: string,
+  options?: { edgeCache?: boolean },
+): Promise<GeoChildDirectory> {
+  if (options?.edgeCache) {
+    const hit = productionStateDirs.get(regionId);
+    if (hit) return Promise.resolve(hit);
+  }
+  return coalesce(`geo-states-dir:${regionId}`, async () => {
+    const listed = await database
+      .prepare(
+        `SELECT s.id AS id, s.name AS name, s.code AS code,
+                COUNT(pu.id) AS expectedPollingUnits
+         FROM geo_states s
+         JOIN geo_lgas l ON l.state_id = s.id
+         JOIN geo_wards w ON w.lga_id = l.id
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         WHERE s.region_id = ?
+         GROUP BY s.id
+         ORDER BY s.name COLLATE NOCASE`,
+      )
+      .bind(regionId)
+      .all<GeoChildCountRow>();
+    const rows = (listed.results ?? []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      expectedPollingUnits: Number(r.expectedPollingUnits),
+    }));
+    const dir = {
+      rows,
+      total: rows.reduce((sum, r) => sum + r.expectedPollingUnits, 0),
+    };
+    if (options?.edgeCache) productionStateDirs.set(regionId, dir);
+    return dir;
+  });
+}
+
+/** Static LGA PU counts within a state (no join to result_submissions). */
+export function loadLgaDirectory(
+  database: D1Database,
+  stateId: string,
+  options?: { edgeCache?: boolean },
+): Promise<GeoChildDirectory> {
+  if (options?.edgeCache) {
+    const hit = productionLgaDirs.get(stateId);
+    if (hit) return Promise.resolve(hit);
+  }
+  return coalesce(`geo-lgas-dir:${stateId}`, async () => {
+    const listed = await database
+      .prepare(
+        `SELECT l.id AS id, l.name AS name, l.code AS code,
+                COUNT(pu.id) AS expectedPollingUnits
+         FROM geo_lgas l
+         JOIN geo_wards w ON w.lga_id = l.id
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         WHERE l.state_id = ?
+         GROUP BY l.id
+         ORDER BY l.name COLLATE NOCASE`,
+      )
+      .bind(stateId)
+      .all<GeoChildCountRow>();
+    const rows = (listed.results ?? []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      expectedPollingUnits: Number(r.expectedPollingUnits),
+    }));
+    const dir = {
+      rows,
+      total: rows.reduce((sum, r) => sum + r.expectedPollingUnits, 0),
+    };
+    if (options?.edgeCache) productionLgaDirs.set(stateId, dir);
+    return dir;
+  });
+}
+
+/** Static ward PU counts within an LGA (no join to result_submissions). */
+export function loadWardDirectory(
+  database: D1Database,
+  lgaId: string,
+  options?: { edgeCache?: boolean },
+): Promise<GeoChildDirectory> {
+  if (options?.edgeCache) {
+    const hit = productionWardDirs.get(lgaId);
+    if (hit) return Promise.resolve(hit);
+  }
+  return coalesce(`geo-wards-dir:${lgaId}`, async () => {
+    const listed = await database
+      .prepare(
+        `SELECT w.id AS id, w.name AS name, w.code AS code,
+                COUNT(pu.id) AS expectedPollingUnits
+         FROM geo_wards w
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         WHERE w.lga_id = ?
+         GROUP BY w.id
+         ORDER BY w.name COLLATE NOCASE`,
+      )
+      .bind(lgaId)
+      .all<GeoChildCountRow>();
+    const rows = (listed.results ?? []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      expectedPollingUnits: Number(r.expectedPollingUnits),
+    }));
+    const dir = {
+      rows,
+      total: rows.reduce((sum, r) => sum + r.expectedPollingUnits, 0),
+    };
+    if (options?.edgeCache) productionWardDirs.set(lgaId, dir);
+    return dir;
   });
 }
