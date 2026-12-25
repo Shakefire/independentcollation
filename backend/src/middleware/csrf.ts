@@ -1,5 +1,5 @@
 import { createMiddleware } from "hono/factory";
-import { readConfig } from "../config/env";
+import { isTrustedOrigin, readConfig } from "../config/env";
 import { AppError } from "../shared/errors";
 import type { AppVariables } from "../shared/types";
 
@@ -34,9 +34,9 @@ export const csrfProtection = createMiddleware<{ Bindings: Env; Variables: AppVa
 
     const origin = c.req.header("origin");
     const referer = c.req.header("referer");
-    const allowed = readConfig(c.env).allowedOrigins;
+    const config = readConfig(c.env);
     const candidate = origin ?? (referer ? originFromReferer(referer) : null);
-    if (!candidate || !allowed.includes(candidate)) {
+    if (!candidate || !isTrustedOrigin(candidate, config.allowedOrigins, config.isDevelopment)) {
       throw new AppError(403, "CSRF_REJECTED", "The request origin is not allowed.");
     }
     await next();

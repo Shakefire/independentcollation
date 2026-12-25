@@ -37,7 +37,7 @@ function withCacheHeaders(
 ) {
   c.header("Cache-Control", cacheControl);
   c.header("ETag", `"pub-${updatedAt}"`);
-  c.header("Vary", "Accept-Encoding");
+  c.header("Vary", "Accept-Encoding, Origin");
 }
 
 async function readContestVersionStamp(

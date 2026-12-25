@@ -14,6 +14,7 @@ import { DonutChart } from "@/components/results/donut-chart";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingBlock } from "@/components/ui/loading-block";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { apiBaseUrl } from "@/lib/api";
 import {
   decodePublicLocation,
   encodePublicLocation,
@@ -342,7 +343,7 @@ function ResultsView({
   onSelectChild: (child: PublicGeoChild) => void;
   onBreadcrumb: (loc: string) => void;
 }) {
-  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ?? "";
+  const apiBase = apiBaseUrl();
 
   return (
     <div className="space-y-6">

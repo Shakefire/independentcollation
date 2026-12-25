@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { readConfig } from "./config/env";
+import { isTrustedOrigin, readConfig } from "./config/env";
 import { csrfProtection } from "./middleware/csrf";
 import { errorHandler } from "./middleware/error-handler";
 import { requestContext } from "./middleware/request-context";
@@ -18,20 +18,33 @@ export function createApp() {
   app.use("*", csrfProtection);
   app.use("*", requestContext);
   app.use("*", async (c, next) => {
-    const configured = readConfig(c.env).allowedOrigins;
-    const isDev = readConfig(c.env).isDevelopment;
+    const config = readConfig(c.env);
+    const path = c.req.path;
+    const isPublicReadRoute =
+      path === "/" ||
+      path === "/api/v1/health" ||
+      path === "/api/v1/ready" ||
+      path.startsWith("/api/v1/public/");
+
     return cors({
       origin: (origin) => {
-        if (!origin) return configured[0] ?? "*";
-        if (configured.includes(origin)) return origin;
-        if (isDev && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        // Public unauthenticated read-only endpoints are open to any browser origin
+        // (production domains, Vercel deployment/preview URLs, custom domains).
+        if (isPublicReadRoute) {
+          return "*";
+        }
+        if (!origin) return "";
+        if (isTrustedOrigin(origin, config.allowedOrigins, config.isDevelopment)) {
           return origin;
         }
-        return configured[0] ?? "";
+        // Never leak localhost or a mismatched fallback origin to untrusted callers.
+        return "";
       },
-      allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+      allowMethods: isPublicReadRoute
+        ? ["GET", "HEAD", "OPTIONS"]
+        : ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowHeaders: ["content-type", "authorization", "x-request-id", "x-upload-token"],
-      exposeHeaders: ["content-disposition", "x-request-id", "x-checksum-sha256"],
+      exposeHeaders: ["content-disposition", "x-request-id", "x-checksum-sha256", "x-cache"],
     })(c, next);
   });
 
