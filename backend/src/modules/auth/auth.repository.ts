@@ -67,57 +67,147 @@ export async function loadAccountRecord(
   };
 }
 
+export async function findSessionWithAccount(
+  database: D1Database,
+  tokenColumn: "access_token_hash" | "refresh_token_hash",
+  tokenHash: string,
+): Promise<{
+  sessionId: string;
+  accessExpiresAt: string;
+  refreshExpiresAt: string;
+  account: AccountRecord;
+} | null> {
+  const row = await database
+    .prepare(
+      `SELECT
+         s.id AS session_id,
+         s.access_expires_at AS access_expires_at,
+         s.refresh_expires_at AS refresh_expires_at,
+         u.id AS user_id,
+         u.full_name AS full_name,
+         u.email AS email,
+         u.login_id AS login_id,
+         u.password_hash AS password_hash,
+         u.account_status AS account_status,
+         u.must_change_password AS must_change_password,
+         u.state_id AS state_id,
+         u.lga_id AS lga_id,
+         u.ward_id AS ward_id,
+         u.polling_unit_id AS polling_unit_id,
+         st.name AS state_name,
+         lg.name AS lga_name,
+         wd.name AS ward_name,
+         pu.name AS polling_unit_name,
+         (SELECT GROUP_CONCAT(ur.role, ',') FROM user_roles ur WHERE ur.user_id = u.id) AS roles_csv
+       FROM sessions s
+       INNER JOIN users u ON u.id = s.user_id
+       LEFT JOIN geo_states st ON st.id = u.state_id
+       LEFT JOIN geo_lgas lg ON lg.id = u.lga_id
+       LEFT JOIN geo_wards wd ON wd.id = u.ward_id
+       LEFT JOIN geo_polling_units pu ON pu.id = u.polling_unit_id
+       WHERE s.${tokenColumn} = ? AND s.revoked_at IS NULL
+       LIMIT 1`,
+    )
+    .bind(tokenHash)
+    .first<{
+      session_id: string;
+      access_expires_at: string;
+      refresh_expires_at: string;
+      user_id: string;
+      full_name: string;
+      email: string;
+      login_id: string | null;
+      password_hash: string;
+      account_status: string;
+      must_change_password: number;
+      state_id: string | null;
+      lga_id: string | null;
+      ward_id: string | null;
+      polling_unit_id: string | null;
+      state_name: string | null;
+      lga_name: string | null;
+      ward_name: string | null;
+      polling_unit_name: string | null;
+      roles_csv: string | null;
+    }>();
+
+  if (!row) return null;
+
+  const roles = row.roles_csv
+    ? (row.roles_csv.split(",").filter(Boolean) as Role[])
+    : [];
+
+  return {
+    sessionId: row.session_id,
+    accessExpiresAt: row.access_expires_at,
+    refreshExpiresAt: row.refresh_expires_at,
+    account: {
+      id: row.user_id,
+      fullName: row.full_name,
+      email: row.email,
+      loginId: row.login_id,
+      passwordHash: row.password_hash,
+      accountStatus: normalizeStatus(row.account_status),
+      roles,
+      mustChangePassword: row.must_change_password === 1,
+      jurisdiction: {
+        stateId: row.state_id,
+        stateName: row.state_name ?? null,
+        lgaId: row.lga_id,
+        lgaName: row.lga_name ?? null,
+        wardId: row.ward_id,
+        wardName: row.ward_name ?? null,
+        pollingUnitId: row.polling_unit_id,
+        pollingUnitName: row.polling_unit_name ?? null,
+      },
+    },
+  };
+}
+
 export async function loadJurisdictionAssignment(
   database: Database,
   user: typeof users.$inferSelect,
 ): Promise<JurisdictionAssignment> {
-  let stateName: string | null = null;
-  let lgaName: string | null = null;
-  let wardName: string | null = null;
-  let pollingUnitName: string | null = null;
-
-  if (user.stateId) {
-    const rows = await database
-      .select({ name: geoStates.name })
-      .from(geoStates)
-      .where(eq(geoStates.id, user.stateId))
-      .limit(1);
-    stateName = rows[0]?.name ?? null;
-  }
-  if (user.lgaId) {
-    const rows = await database
-      .select({ name: geoLgas.name, stateId: geoLgas.stateId })
-      .from(geoLgas)
-      .where(eq(geoLgas.id, user.lgaId))
-      .limit(1);
-    lgaName = rows[0]?.name ?? null;
-  }
-  if (user.wardId) {
-    const rows = await database
-      .select({ name: geoWards.name, lgaId: geoWards.lgaId })
-      .from(geoWards)
-      .where(eq(geoWards.id, user.wardId))
-      .limit(1);
-    wardName = rows[0]?.name ?? null;
-  }
-  if (user.pollingUnitId) {
-    const rows = await database
-      .select({ name: geoPollingUnits.name, wardId: geoPollingUnits.wardId })
-      .from(geoPollingUnits)
-      .where(eq(geoPollingUnits.id, user.pollingUnitId))
-      .limit(1);
-    pollingUnitName = rows[0]?.name ?? null;
-  }
+  const [stateRows, lgaRows, wardRows, puRows] = await Promise.all([
+    user.stateId
+      ? database
+          .select({ name: geoStates.name })
+          .from(geoStates)
+          .where(eq(geoStates.id, user.stateId))
+          .limit(1)
+      : Promise.resolve([]),
+    user.lgaId
+      ? database
+          .select({ name: geoLgas.name })
+          .from(geoLgas)
+          .where(eq(geoLgas.id, user.lgaId))
+          .limit(1)
+      : Promise.resolve([]),
+    user.wardId
+      ? database
+          .select({ name: geoWards.name })
+          .from(geoWards)
+          .where(eq(geoWards.id, user.wardId))
+          .limit(1)
+      : Promise.resolve([]),
+    user.pollingUnitId
+      ? database
+          .select({ name: geoPollingUnits.name })
+          .from(geoPollingUnits)
+          .where(eq(geoPollingUnits.id, user.pollingUnitId))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
 
   return {
     stateId: user.stateId,
-    stateName,
+    stateName: stateRows[0]?.name ?? null,
     lgaId: user.lgaId,
-    lgaName,
+    lgaName: lgaRows[0]?.name ?? null,
     wardId: user.wardId,
-    wardName,
+    wardName: wardRows[0]?.name ?? null,
     pollingUnitId: user.pollingUnitId,
-    pollingUnitName,
+    pollingUnitName: puRows[0]?.name ?? null,
   };
 }
 
@@ -183,33 +273,36 @@ export async function resolvePollingUnitAncestry(
   database: Database,
   pollingUnitId: string,
 ): Promise<{ stateId: string; lgaId: string; wardId: string; pollingUnitId: string } | null> {
-  const pu = await database
-    .select()
+  const rows = await database
+    .select({
+      stateId: geoLgas.stateId,
+      lgaId: geoLgas.id,
+      wardId: geoWards.id,
+      pollingUnitId: geoPollingUnits.id,
+    })
     .from(geoPollingUnits)
+    .innerJoin(geoWards, eq(geoWards.id, geoPollingUnits.wardId))
+    .innerJoin(geoLgas, eq(geoLgas.id, geoWards.lgaId))
     .where(eq(geoPollingUnits.id, pollingUnitId))
     .limit(1);
-  const unit = pu[0];
-  if (!unit) return null;
-  const ward = await database.select().from(geoWards).where(eq(geoWards.id, unit.wardId)).limit(1);
-  const w = ward[0];
-  if (!w) return null;
-  const lga = await database.select().from(geoLgas).where(eq(geoLgas.id, w.lgaId)).limit(1);
-  const l = lga[0];
-  if (!l) return null;
-  return { stateId: l.stateId, lgaId: l.id, wardId: w.id, pollingUnitId: unit.id };
+  return rows[0] ?? null;
 }
 
 export async function resolveWardAncestry(
   database: Database,
   wardId: string,
 ): Promise<{ stateId: string; lgaId: string; wardId: string } | null> {
-  const ward = await database.select().from(geoWards).where(eq(geoWards.id, wardId)).limit(1);
-  const w = ward[0];
-  if (!w) return null;
-  const lga = await database.select().from(geoLgas).where(eq(geoLgas.id, w.lgaId)).limit(1);
-  const l = lga[0];
-  if (!l) return null;
-  return { stateId: l.stateId, lgaId: l.id, wardId: w.id };
+  const rows = await database
+    .select({
+      stateId: geoLgas.stateId,
+      lgaId: geoLgas.id,
+      wardId: geoWards.id,
+    })
+    .from(geoWards)
+    .innerJoin(geoLgas, eq(geoLgas.id, geoWards.lgaId))
+    .where(eq(geoWards.id, wardId))
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 export async function resolveLgaAncestry(

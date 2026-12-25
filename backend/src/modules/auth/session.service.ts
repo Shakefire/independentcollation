@@ -1,12 +1,11 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { sessions } from "../../db/schema";
 import { AppError } from "../../shared/errors";
 import { hashToken, randomToken } from "../../shared/security/token-generation";
 import { accessTtlMs, refreshTtlMs } from "../../shared/types";
 import {
   db,
-  findUserById,
-  loadAccountRecord,
+  findSessionWithAccount,
   revokeAllUserSessions,
   revokeSession,
 } from "./auth.repository";
@@ -69,27 +68,13 @@ export async function authenticateAccessToken(
   secret: string,
   accessToken: string,
 ): Promise<{ sessionId: string; account: AccountRecord }> {
-  const databaseClient = db(database);
   const accessHash = await hashToken(accessToken, secret);
   const now = new Date().toISOString();
-  const rows = await databaseClient
-    .select()
-    .from(sessions)
-    .where(and(eq(sessions.accessTokenHash, accessHash), isNull(sessions.revokedAt)))
-    .limit(1);
-  const session = rows[0];
-  if (!session || session.accessExpiresAt <= now) {
+  const hit = await findSessionWithAccount(database, "access_token_hash", accessHash);
+  if (!hit || hit.accessExpiresAt <= now || hit.account.accountStatus !== "active") {
     throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
-  const user = await findUserById(databaseClient, session.userId);
-  if (!user) {
-    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
-  }
-  const account = await loadAccountRecord(databaseClient, user);
-  if (account.accountStatus !== "active") {
-    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
-  }
-  return { sessionId: session.id, account };
+  return { sessionId: hit.sessionId, account: hit.account };
 }
 
 export async function authenticateRefreshToken(
@@ -97,27 +82,13 @@ export async function authenticateRefreshToken(
   secret: string,
   refreshToken: string,
 ): Promise<{ sessionId: string; account: AccountRecord }> {
-  const databaseClient = db(database);
   const refreshHash = await hashToken(refreshToken, secret);
   const now = new Date().toISOString();
-  const rows = await databaseClient
-    .select()
-    .from(sessions)
-    .where(and(eq(sessions.refreshTokenHash, refreshHash), isNull(sessions.revokedAt)))
-    .limit(1);
-  const session = rows[0];
-  if (!session || session.refreshExpiresAt <= now) {
+  const hit = await findSessionWithAccount(database, "refresh_token_hash", refreshHash);
+  if (!hit || hit.refreshExpiresAt <= now || hit.account.accountStatus !== "active") {
     throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
   }
-  const user = await findUserById(databaseClient, session.userId);
-  if (!user) {
-    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
-  }
-  const account = await loadAccountRecord(databaseClient, user);
-  if (account.accountStatus !== "active") {
-    throw new AppError(401, "INVALID_SESSION", "Your session is no longer valid. Sign in again.");
-  }
-  return { sessionId: session.id, account };
+  return { sessionId: hit.sessionId, account: hit.account };
 }
 
 export async function logoutSession(database: D1Database, sessionId: string): Promise<void> {

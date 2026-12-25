@@ -94,84 +94,109 @@ async function loadPartyVoteDtos(
   }));
 }
 
+function storedCoverageContainsPu(
+  coverageLevel: string,
+  items: Array<{ geo_type: string; geo_id: string }>,
+  ancestry: {
+    pollingUnitId: string;
+    wardId: string;
+    lgaId: string;
+    stateId: string;
+    regionId: string;
+  },
+): boolean {
+  if (coverageLevel === "national") return true;
+  if (items.length === 0) return false;
+  const geoType = items[0]!.geo_type;
+  if (geoType === "polling_unit") return items.some((i) => i.geo_id === ancestry.pollingUnitId);
+  if (geoType === "ward") return items.some((i) => i.geo_id === ancestry.wardId);
+  if (geoType === "lga") return items.some((i) => i.geo_id === ancestry.lgaId);
+  if (geoType === "state") return items.some((i) => i.geo_id === ancestry.stateId);
+  if (geoType === "region") return items.some((i) => i.geo_id === ancestry.regionId);
+  return false;
+}
+
 async function toSubmissionDto(
   database: D1Database,
   row: SubmissionRow,
 ): Promise<ResultSubmissionDto> {
-  const db = createDb(database);
-  const [election] = await db
-    .select({ name: elections.name })
-    .from(elections)
-    .where(eq(elections.id, row.electionId))
-    .limit(1);
-  const [contest] = await db
-    .select({
-      name: electionContests.name,
-      position: electionContests.position,
-      constituency: electionContests.constituency,
-    })
-    .from(electionContests)
-    .where(eq(electionContests.id, row.contestId))
-    .limit(1);
-  const ancestry = await loadPollingUnitAncestry(database, row.pollingUnitId);
-  const [pu] = await db
-    .select({ name: geoPollingUnits.name })
-    .from(geoPollingUnits)
-    .where(eq(geoPollingUnits.id, row.pollingUnitId))
-    .limit(1);
-  const [state] = await db
-    .select({ name: geoStates.name })
-    .from(geoStates)
-    .where(eq(geoStates.id, ancestry.stateId))
-    .limit(1);
-  const [lga] = await db
-    .select({ name: geoLgas.name })
-    .from(geoLgas)
-    .where(eq(geoLgas.id, ancestry.lgaId))
-    .limit(1);
-  const [ward] = await db
-    .select({ name: geoWards.name })
-    .from(geoWards)
-    .where(eq(geoWards.id, ancestry.wardId))
-    .limit(1);
-  const [officer] = await db
-    .select({
-      fullName: users.fullName,
-      loginId: users.loginId,
-    })
-    .from(users)
-    .where(eq(users.id, row.submittedByUserId))
-    .limit(1);
+  const [meta, partyVotes, evidence] = await Promise.all([
+    database
+      .prepare(
+        `SELECT
+           e.name AS election_name,
+           c.name AS contest_name,
+           c.position AS contest_position,
+           c.constituency AS constituency,
+           pu.name AS pu_name,
+           w.id AS ward_id,
+           w.name AS ward_name,
+           l.id AS lga_id,
+           l.name AS lga_name,
+           s.id AS state_id,
+           s.name AS state_name,
+           u.full_name AS officer_name,
+           u.login_id AS officer_login_id
+         FROM geo_polling_units pu
+         INNER JOIN geo_wards w ON w.id = pu.ward_id
+         INNER JOIN geo_lgas l ON l.id = w.lga_id
+         INNER JOIN geo_states s ON s.id = l.state_id
+         LEFT JOIN elections e ON e.id = ?
+         LEFT JOIN election_contests c ON c.id = ?
+         LEFT JOIN users u ON u.id = ?
+         WHERE pu.id = ?
+         LIMIT 1`,
+      )
+      .bind(row.electionId, row.contestId, row.submittedByUserId, row.pollingUnitId)
+      .first<{
+        election_name: string | null;
+        contest_name: string | null;
+        contest_position: string | null;
+        constituency: string | null;
+        pu_name: string;
+        ward_id: string;
+        ward_name: string;
+        lga_id: string;
+        lga_name: string;
+        state_id: string;
+        state_name: string;
+        officer_name: string | null;
+        officer_login_id: string | null;
+      }>(),
+    loadPartyVoteDtos(database, row.id),
+    getEvidenceGate(database).assertRequiredEvidence({
+      electionId: row.electionId,
+      contestId: row.contestId,
+      pollingUnitId: row.pollingUnitId,
+      submissionId: row.id,
+    }),
+  ]);
 
-  const partyVotes = await loadPartyVoteDtos(database, row.id);
-  const evidence = await getEvidenceGate(database).assertRequiredEvidence({
-    electionId: row.electionId,
-    contestId: row.contestId,
-    pollingUnitId: row.pollingUnitId,
-    submissionId: row.id,
-  });
+  if (!meta) {
+    throw new AppError(400, "VALIDATION_ERROR", "Assigned polling unit is invalid.");
+  }
 
   return {
     id: row.id,
     submissionReference: row.submissionReference,
     status: row.status as ResultSubmissionDto["status"],
     electionId: row.electionId,
-    electionName: election?.name ?? "",
+    electionName: meta.election_name ?? "",
     contestId: row.contestId,
-    contestName: contest?.name ?? "",
-    contestPosition: contest?.position ?? "",
-    constituency: contest?.constituency ?? null,
+    contestName: meta.contest_name ?? "",
+    contestPosition: meta.contest_position ?? "",
+    constituency: meta.constituency ?? null,
     pollingUnitId: row.pollingUnitId,
-    pollingUnitName: pu?.name ?? "",
-    stateId: ancestry.stateId,
-    stateName: state?.name ?? "",
-    lgaId: ancestry.lgaId,
-    lgaName: lga?.name ?? "",
-    wardId: ancestry.wardId,
-    wardName: ward?.name ?? "",
+    pollingUnitName: meta.pu_name ?? "",
+    stateId: meta.state_id,
+    stateName: meta.state_name ?? "",
+    lgaId: meta.lga_id,
+    lgaName: meta.lga_name ?? "",
+    wardId: meta.ward_id,
+    wardName: meta.ward_name ?? "",
     submittedByUserId: row.submittedByUserId,
-    submittedByName: officer?.fullName ?? "",
-    submittedByLoginId: officer?.loginId ?? null,
+    submittedByName: meta.officer_name ?? "",
+    submittedByLoginId: meta.officer_login_id ?? null,
     voterStatistics: {
       registeredVoters: row.registeredVoters,
       accreditedVoters: row.accreditedVoters,
@@ -453,19 +478,81 @@ export async function submitResult(
   const { pollingUnitId } = assertPuoActor(actor);
   const requestHash = await sha256Hex(canonicalizeSubmitPayload(input));
 
-  // Idempotency replay
-  const existingIdem = await createDb(database)
-    .select()
-    .from(resultSubmissionIdempotency)
-    .where(
-      and(
-        eq(resultSubmissionIdempotency.actorUserId, actor.id),
-        eq(resultSubmissionIdempotency.idempotencyKey, input.idempotencyKey),
-      ),
-    )
-    .limit(1);
-  if (existingIdem[0]) {
-    if (existingIdem[0].requestHash !== requestHash) {
+  // Single D1 read batch for idempotency, eligibility, geography, participating parties, and duplicate check.
+  const [
+    idemRes,
+    electionRes,
+    contestRes,
+    geoRes,
+    electionCovRes,
+    contestCovRes,
+    partiesRes,
+    activeSubRes,
+  ] = await database.batch([
+    database
+      .prepare(
+        `SELECT request_hash, submission_id
+         FROM result_submission_idempotency
+         WHERE actor_user_id = ? AND idempotency_key = ?
+         LIMIT 1`,
+      )
+      .bind(actor.id, input.idempotencyKey),
+    database
+      .prepare(`SELECT id, name, status, coverage_level FROM elections WHERE id = ? LIMIT 1`)
+      .bind(input.electionId),
+    database
+      .prepare(
+        `SELECT id, name, position, constituency
+         FROM election_contests
+         WHERE id = ? AND election_id = ?
+         LIMIT 1`,
+      )
+      .bind(input.contestId, input.electionId),
+    database
+      .prepare(
+        `SELECT pu.id AS pu_id, pu.name AS pu_name,
+                w.id AS ward_id, w.name AS ward_name,
+                l.id AS lga_id, l.name AS lga_name,
+                s.id AS state_id, s.name AS state_name, s.region_id AS region_id
+         FROM geo_polling_units pu
+         INNER JOIN geo_wards w ON w.id = pu.ward_id
+         INNER JOIN geo_lgas l ON l.id = w.lga_id
+         INNER JOIN geo_states s ON s.id = l.state_id
+         WHERE pu.id = ?
+         LIMIT 1`,
+      )
+      .bind(pollingUnitId),
+    database
+      .prepare(`SELECT geo_type, geo_id FROM election_coverage_items WHERE election_id = ?`)
+      .bind(input.electionId),
+    database
+      .prepare(`SELECT geo_type, geo_id FROM contest_coverage_items WHERE contest_id = ?`)
+      .bind(input.contestId),
+    database
+      .prepare(
+        `SELECT p.id AS id, p.name AS name, p.acronym AS acronym
+         FROM contest_parties cp
+         INNER JOIN political_parties p ON p.id = cp.party_id
+         WHERE cp.contest_id = ?
+         ORDER BY p.acronym ASC`,
+      )
+      .bind(input.contestId),
+    database
+      .prepare(
+        `SELECT id, submission_reference
+         FROM result_submissions
+         WHERE election_id = ? AND contest_id = ? AND polling_unit_id = ? AND status != 'DELETED'
+         LIMIT 1`,
+      )
+      .bind(input.electionId, input.contestId, pollingUnitId),
+  ]);
+
+  const existingIdem = (idemRes?.results?.[0] ?? null) as {
+    request_hash: string;
+    submission_id: string;
+  } | null;
+  if (existingIdem) {
+    if (existingIdem.request_hash !== requestHash) {
       throw new AppError(
         409,
         "IDEMPOTENCY_KEY_REUSED",
@@ -475,7 +562,7 @@ export async function submitResult(
     const row = await createDb(database)
       .select()
       .from(resultSubmissions)
-      .where(eq(resultSubmissions.id, existingIdem[0].submissionId))
+      .where(eq(resultSubmissions.id, existingIdem.submission_id))
       .limit(1);
     if (!row[0]) {
       throw new AppError(500, "WRITE_FAILED", "Idempotent submission record is missing.");
@@ -483,25 +570,96 @@ export async function submitResult(
     return toSubmissionDto(database, row[0]);
   }
 
-  await assertPuEligibleForContest(
-    database,
-    input.electionId,
-    input.contestId,
-    pollingUnitId,
-  );
-  const parties = await loadContestParticipatingParties(database, input.contestId);
+  const election = (electionRes?.results?.[0] ?? null) as {
+    id: string;
+    name: string;
+    status: string;
+    coverage_level: string;
+  } | null;
+  if (!election) throw new AppError(404, "NOT_FOUND", "Election not found.");
+  if (election.status !== "OPEN") {
+    throw new AppError(
+      409,
+      "ELECTION_NOT_OPEN",
+      `Results can only be submitted while the election is OPEN (current status: ${election.status}).`,
+    );
+  }
+
+  const contest = (contestRes?.results?.[0] ?? null) as {
+    id: string;
+    name: string;
+    position: string;
+    constituency: string | null;
+  } | null;
+  if (!contest) {
+    throw new AppError(404, "NOT_FOUND", "Contest not found for this election.");
+  }
+
+  const geo = (geoRes?.results?.[0] ?? null) as {
+    pu_id: string;
+    pu_name: string;
+    ward_id: string;
+    ward_name: string;
+    lga_id: string;
+    lga_name: string;
+    state_id: string;
+    state_name: string;
+    region_id: string;
+  } | null;
+  if (!geo) {
+    throw new AppError(400, "VALIDATION_ERROR", "Assigned polling unit is invalid.");
+  }
+
+  const ancestry = {
+    pollingUnitId: geo.pu_id,
+    wardId: geo.ward_id,
+    lgaId: geo.lga_id,
+    stateId: geo.state_id,
+    regionId: geo.region_id,
+  };
+
+  const electionCovItems = (electionCovRes?.results ?? []) as Array<{
+    geo_type: string;
+    geo_id: string;
+  }>;
+  if (!storedCoverageContainsPu(election.coverage_level, electionCovItems, ancestry)) {
+    throw new AppError(403, "FORBIDDEN", "This polling unit is outside the election coverage.");
+  }
+
+  const contestCovItems = (contestCovRes?.results ?? []) as Array<{
+    geo_type: string;
+    geo_id: string;
+  }>;
+  if (
+    contestCovItems.length > 0 &&
+    !storedCoverageContainsPu("narrowed", contestCovItems, ancestry)
+  ) {
+    throw new AppError(403, "FORBIDDEN", "This polling unit is outside the contest coverage.");
+  }
+
+  const parties = (partiesRes?.results ?? []) as Array<{
+    id: string;
+    name: string;
+    acronym: string;
+  }>;
+  if (parties.length === 0) {
+    throw new AppError(
+      400,
+      "RESULT_VALIDATION_ERROR",
+      "This contest has no participating parties configured.",
+    );
+  }
+
   const totals = validateResultPayload(
     parties.map((p) => p.id),
     input.voterStatistics,
     input.partyVotes,
   );
 
-  const duplicate = await findActiveSubmission(
-    database,
-    input.electionId,
-    input.contestId,
-    pollingUnitId,
-  );
+  const duplicate = (activeSubRes?.results?.[0] ?? null) as {
+    id: string;
+    submission_reference: string;
+  } | null;
   if (duplicate) {
     await recordAuditEvent(database, {
       actorUserId: actor.id,
@@ -513,7 +671,7 @@ export async function submitResult(
         electionId: input.electionId,
         contestId: input.contestId,
         pollingUnitId,
-        existingReference: duplicate.submissionReference,
+        existingReference: duplicate.submission_reference,
       },
     });
     throw new AppError(
@@ -523,7 +681,7 @@ export async function submitResult(
       [
         {
           field: "contestId",
-          message: `Existing submission reference: ${duplicate.submissionReference}`,
+          message: `Existing submission reference: ${duplicate.submission_reference}`,
         },
       ],
     );
@@ -541,7 +699,18 @@ export async function submitResult(
   const submissionId = crypto.randomUUID();
   const reference = generateSubmissionReference(nowDate);
   const stats = input.voterStatistics;
+  const auditDetailJson = JSON.stringify({
+    submissionReference: reference,
+    electionId: input.electionId,
+    contestId: input.contestId,
+    pollingUnitId,
+    totalValidVotes: totals.totalValidVotes,
+    totalVotesCast: totals.totalVotesCast,
+    evidenceRequired: evidence.evidenceRequired,
+    evidenceVerified: evidence.evidenceVerified,
+  });
 
+  // Single atomic D1 write batch: submission + party votes + history + idempotency + audit + notification.
   const statements = [
     database
       .prepare(
@@ -614,6 +783,26 @@ export async function submitResult(
         submissionId,
         now,
       ),
+    database
+      .prepare(
+        `INSERT INTO audit_events (
+           id, actor_user_id, action, resource_type, resource_id, scope_json, outcome, detail_json, created_at
+         ) VALUES (?, ?, 'result.submitted', 'result_submission', ?, NULL, 'success', ?, ?)`,
+      )
+      .bind(crypto.randomUUID(), actor.id, submissionId, auditDetailJson, now),
+    database
+      .prepare(
+        `INSERT INTO notifications (
+           id, user_id, type, title, body, entity_type, entity_id, read_at, created_at
+         ) VALUES (?, ?, 'result.submitted', 'Result submission confirmed', ?, 'result_submission', ?, NULL, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        actor.id,
+        `Submission ${reference} was accepted by the server.`,
+        submissionId,
+        now,
+      ),
   ];
 
   try {
@@ -621,6 +810,35 @@ export async function submitResult(
   } catch (error) {
     const message = error instanceof Error ? error.message.toLowerCase() : "";
     if (message.includes("unique") || message.includes("constraint")) {
+      // Check if we raced against an identical idempotency key first.
+      const racedIdem = await createDb(database)
+        .select()
+        .from(resultSubmissionIdempotency)
+        .where(
+          and(
+            eq(resultSubmissionIdempotency.actorUserId, actor.id),
+            eq(resultSubmissionIdempotency.idempotencyKey, input.idempotencyKey),
+          ),
+        )
+        .limit(1);
+      if (racedIdem[0]) {
+        if (racedIdem[0].requestHash !== requestHash) {
+          throw new AppError(
+            409,
+            "IDEMPOTENCY_KEY_REUSED",
+            "This idempotency key was already used with a different payload.",
+          );
+        }
+        const existingRow = await createDb(database)
+          .select()
+          .from(resultSubmissions)
+          .where(eq(resultSubmissions.id, racedIdem[0].submissionId))
+          .limit(1);
+        if (existingRow[0]) {
+          return toSubmissionDto(database, existingRow[0]);
+        }
+      }
+
       const raced = await findActiveSubmission(
         database,
         input.electionId,
@@ -648,44 +866,55 @@ export async function submitResult(
     );
   }
 
-  await recordAuditEvent(database, {
-    actorUserId: actor.id,
-    action: "result.submitted",
-    resourceType: "result_submission",
-    resourceId: submissionId,
-    outcome: "success",
-    detail: {
-      submissionReference: reference,
-      electionId: input.electionId,
-      contestId: input.contestId,
-      pollingUnitId,
-      totalValidVotes: totals.totalValidVotes,
-      totalVotesCast: totals.totalVotesCast,
-      evidenceRequired: evidence.evidenceRequired,
-      evidenceVerified: evidence.evidenceVerified,
+  const votesByPartyId = new Map(input.partyVotes.map((row) => [row.partyId, row.votes]));
+  const partyVotes: ResultPartyVoteDto[] = parties.map((p) => ({
+    partyId: p.id,
+    partyName: p.name,
+    partyAcronym: p.acronym,
+    votes: votesByPartyId.get(p.id) ?? 0,
+  }));
+
+  return {
+    id: submissionId,
+    submissionReference: reference,
+    status: "SUBMITTED",
+    electionId: input.electionId,
+    electionName: election.name,
+    contestId: input.contestId,
+    contestName: contest.name,
+    contestPosition: contest.position,
+    constituency: contest.constituency ?? null,
+    pollingUnitId,
+    pollingUnitName: geo.pu_name,
+    stateId: geo.state_id,
+    stateName: geo.state_name,
+    lgaId: geo.lga_id,
+    lgaName: geo.lga_name,
+    wardId: geo.ward_id,
+    wardName: geo.ward_name,
+    submittedByUserId: actor.id,
+    submittedByName: actor.fullName,
+    submittedByLoginId: actor.loginId ?? null,
+    voterStatistics: {
+      registeredVoters: stats.registeredVoters,
+      accreditedVoters: stats.accreditedVoters,
+      ballotPapersIssued: stats.ballotPapersIssued,
+      unusedBallotPapers: stats.unusedBallotPapers,
+      spoiltBallotPapers: stats.spoiltBallotPapers,
+      rejectedBallots: stats.rejectedBallots,
     },
-  });
-
-  try {
-    const { createNotification } = await import("../notifications/service");
-    await createNotification(database, {
-      userId: actor.id,
-      type: "result.submitted",
-      title: "Result submission confirmed",
-      body: `Submission ${reference} was accepted by the server.`,
-      entityType: "result_submission",
-      entityId: submissionId,
-    });
-  } catch {
-    // Non-fatal.
-  }
-
-  const row = await createDb(database)
-    .select()
-    .from(resultSubmissions)
-    .where(eq(resultSubmissions.id, submissionId))
-    .limit(1);
-  return toSubmissionDto(database, row[0]!);
+    partyVotes,
+    totalValidVotes: totals.totalValidVotes,
+    totalVotesCast: totals.totalVotesCast,
+    version: 1,
+    submittedAt: now,
+    createdAt: now,
+    updatedAt: now,
+    evidenceRequired: evidence.evidenceRequired,
+    evidenceVerified: evidence.evidenceVerified,
+    evidenceStatus: "PENDING",
+    evidenceCompletedAt: null,
+  };
 }
 
 export async function listMySubmissions(
