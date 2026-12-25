@@ -4,6 +4,7 @@ import { ResultsWorkspace } from "@/features/results/results-workspace";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   describePublicFailure,
+  encodePublicLocation,
   fetchElectionDetail,
   isUnpublishedResultError,
 } from "@/lib/public-api";
@@ -44,15 +45,18 @@ export default async function ElectionResultsPage({
     }
     const contest =
       detail.contests.find((item) => item.id === query.contest) ?? detail.contests[0]!;
+    const defaultLocObj = contest.defaultLocation ?? detail.election.summary?.defaultLocation;
+    const defaultLoc = defaultLocObj ? encodePublicLocation(defaultLocObj) : "national";
+
     if (query.contest && contest.id !== query.contest) {
-      redirect(`/results/${electionId}?contest=${contest.id}&loc=${query.loc ?? "national"}`);
+      redirect(`/results/${electionId}?contest=${contest.id}&loc=${query.loc ?? defaultLoc}`);
     }
     return (
       <ResultsWorkspace
         election={detail.election}
         contests={detail.contests}
         contestId={contest.id}
-        loc={query.loc ?? "national"}
+        loc={query.loc ?? defaultLoc}
       />
     );
   } catch (error) {
@@ -66,7 +70,7 @@ export default async function ElectionResultsPage({
         title={failure.title}
         description={failure.description}
         actionHref="/"
-        actionLabel="Back home"
+        actionLabel="Back to Election Results"
       />
     );
   }

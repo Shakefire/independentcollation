@@ -298,6 +298,18 @@ export const electionTypes = [
 ] as const;
 export type ElectionType = (typeof electionTypes)[number];
 
+export const publicElectionCategories = [
+  "Presidential Election",
+  "Governorship Election",
+  "Senate Election",
+  "House of Representatives Election",
+  "State House of Assembly Election",
+  "Local Government Chairmanship Election",
+  "FCT Area Council Chairmanship Election",
+  "Councillorship Election",
+] as const;
+export type PublicElectionCategory = (typeof publicElectionCategories)[number];
+
 export const electionStatuses = ["DRAFT", "OPEN", "CLOSED"] as const;
 export type ElectionStatus = (typeof electionStatuses)[number];
 
@@ -919,6 +931,42 @@ export type PublicCoverageStats = {
   note: string;
 };
 
+export type PublicDefaultLocation = {
+  level: PublicGeoLevel;
+  regionId?: string | null;
+  stateId?: string | null;
+  lgaId?: string | null;
+  wardId?: string | null;
+  pollingUnitId?: string | null;
+  label: string;
+};
+
+export type PublicElectionSummary = {
+  publishedPollingUnits: number;
+  expectedPollingUnits: number;
+  unpublishedPollingUnits: number;
+  coveragePercent: number;
+  totalValidVotes: number;
+  totalVotesCast: number;
+  leadingParty: {
+    partyId: string;
+    partyAcronym: string;
+    partyName: string;
+    votes: number;
+    percentage: number;
+  } | null;
+  primaryContestId: string | null;
+  primaryContestName: string | null;
+  primaryPosition: string | null;
+  primaryConstituency: string | null;
+  electionCategory: PublicElectionCategory;
+  jurisdictionLabel: string;
+  scopeLabel: string;
+  defaultLocation: PublicDefaultLocation;
+  isSynthetic: boolean;
+  hasPublicEvidence: boolean;
+};
+
 export type PublicPublishedElection = {
   id: string;
   name: string;
@@ -930,6 +978,7 @@ export type PublicPublishedElection = {
   publishedContestCount: number;
   latestPublishedAt: string;
   latestUpdatedAt: string;
+  summary?: PublicElectionSummary;
 };
 
 export type PublicPublishedContest = {
@@ -938,12 +987,19 @@ export type PublicPublishedContest = {
   name: string;
   position: string;
   constituency: string | null;
+  scopeLevel?: ContestScopeLevel;
   publicationId: string;
   publishedAt: string;
   updatedAt: string;
   includeReportingProgress: boolean;
   includePublicEvidence: boolean;
   version: number;
+  publishedPollingUnits?: number;
+  expectedPollingUnits?: number;
+  totalValidVotes?: number;
+  defaultLocation?: PublicDefaultLocation;
+  jurisdictionLabel?: string;
+  scopeLabel?: string;
 };
 
 export type PublicGeoChild = {
@@ -953,6 +1009,10 @@ export type PublicGeoChild = {
   code: string | null;
   publishedPollingUnits: number;
   expectedPollingUnits: number | null;
+  regionId?: string | null;
+  stateId?: string | null;
+  stateName?: string | null;
+  isFct?: boolean;
 };
 
 export type PublicAggregateResult = {
@@ -970,6 +1030,8 @@ export type PublicAggregateResult = {
   voterStatistics: PublicVoterStatistics;
   coverage: PublicCoverageStats | null;
   children: PublicGeoChild[];
+  /** Direct state breakdown for national-level contests (IReV-style National -> State drill-down). */
+  stateChildren?: PublicGeoChild[];
   /** Present only at polling-unit level. */
   pollingUnitResult: {
     submissionId: string;
@@ -1011,6 +1073,7 @@ export type PublicSearchResult = {
     contestId: string;
     electionName: string;
     contestName: string;
+    parentLabel?: string | null;
   }>;
 };
 

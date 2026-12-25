@@ -1,5 +1,9 @@
 import type {
+  ContestScopeLevel,
   PublicAggregateResult,
+  PublicDefaultLocation,
+  PublicElectionCategory,
+  PublicElectionSummary,
   PublicEvidenceItem,
   PublicGeoChild,
   PublicGeoLevel,
@@ -14,6 +18,7 @@ import { AppError } from "../../shared/errors";
 import { KNOWN_REGIONS } from "../elections/coverage";
 import {
   buildNationalChildren,
+  loadAllStatesDirectory,
   loadLgaDirectory,
   loadRegionDirectory,
   loadStateDirectory,
@@ -141,9 +146,627 @@ function mapElection(row: {
   };
 }
 
+function isSyntheticRecord(name: string, description: string | null): boolean {
+  const n = name.trim().toLowerCase();
+  const d = (description ?? "").toLowerCase();
+  return (
+    n.includes("[synthetic test]") ||
+    n.includes("synthetic") ||
+    n === "test election" ||
+    n.startsWith("test election ") ||
+    d.includes("synthetic test")
+  );
+}
+
+function isFctState(stateId?: string | null, stateName?: string | null): boolean {
+  return stateId === "st-37" || (stateName ?? "").trim().toUpperCase() === "FCT";
+}
+
+function resolveElectionCategory(input: {
+  electionType: string;
+  electionName: string;
+  coverageLevel: string;
+  positions: string[];
+}): PublicElectionCategory {
+  const et = input.electionType.toLowerCase();
+  const name = input.electionName.toLowerCase();
+  const posJoined = input.positions.join(" ").toLowerCase();
+
+  if (et.includes("presidential") || posJoined.includes("president")) {
+    return "Presidential Election";
+  }
+  if (et.includes("governorship") || posJoined.includes("governor")) {
+    return "Governorship Election";
+  }
+  if (posJoined.includes("senator") || name.includes("senate")) {
+    return "Senate Election";
+  }
+  if (
+    posJoined.includes("house of representatives") ||
+    name.includes("house of representatives") ||
+    name.includes("hor ")
+  ) {
+    return "House of Representatives Election";
+  }
+  if (et.includes("state assembly") || posJoined.includes("state house of assembly")) {
+    return "State House of Assembly Election";
+  }
+  if (
+    input.coverageLevel === "ward" ||
+    posJoined.includes("councillor") ||
+    name.includes("councillor")
+  ) {
+    return "Councillorship Election";
+  }
+  if (et.includes("fct area council") || posJoined.includes("area council")) {
+    return "FCT Area Council Chairmanship Election";
+  }
+  if (et.includes("local government") || posJoined.includes("chairman")) {
+    return "Local Government Chairmanship Election";
+  }
+  if (et.includes("national assembly")) {
+    return "Senate Election";
+  }
+  return "Local Government Chairmanship Election";
+}
+
+function resolveScopeLabel(input: {
+  electionType: string;
+  position?: string | null;
+  constituency?: string | null;
+  coverageLevel: string;
+  geoType?: string | null;
+  isFct: boolean;
+}): string {
+  const et = input.electionType.toLowerCase();
+  const pos = (input.position ?? "").toLowerCase();
+  if (et.includes("senate") || pos.includes("senator")) return "Senatorial District";
+  if (et.includes("house of representatives") || pos.includes("house of representatives")) {
+    return "Federal Constituency";
+  }
+  if (et.includes("state house of assembly") || et.includes("state assembly") || pos.includes("state house of assembly")) {
+    return "State Constituency";
+  }
+  if (et.includes("councillor") || pos.includes("councillor") || input.geoType === "ward" || input.coverageLevel === "ward") {
+    return "Ward";
+  }
+  if (input.isFct && (et.includes("area council") || input.geoType === "lga" || input.coverageLevel === "lga")) {
+    return "FCT Area Council";
+  }
+  if (et.includes("local government") || input.geoType === "lga" || input.coverageLevel === "lga") {
+    return "LGA";
+  }
+  if (et.includes("governorship") || input.geoType === "state" || input.coverageLevel === "state") {
+    return "State";
+  }
+  if (input.geoType === "region" || input.coverageLevel === "regional") {
+    return "Geopolitical Zone";
+  }
+  if (input.geoType === "polling_unit" || input.coverageLevel === "polling_unit") {
+    return "Polling Unit";
+  }
+  return "National";
+}
+
+type RawCovItem = { geoType: string; geoId: string };
+
+async function resolveCoverageMetadata(
+  database: D1Database,
+  electionType: string,
+  coverageLevel: string,
+  items: RawCovItem[],
+  contestMeta?: { position?: string | null; constituency?: string | null },
+  options?: { edgeCache?: boolean },
+): Promise<{
+  expectedPollingUnits: number;
+  jurisdictionLabel: string;
+  scopeLabel: string;
+  defaultLocation: PublicDefaultLocation;
+}> {
+  if (items.length === 0 || coverageLevel === "national") {
+    const dir = await loadRegionDirectory(database, options);
+    const scopeLabel = resolveScopeLabel({
+      electionType,
+      position: contestMeta?.position,
+      constituency: contestMeta?.constituency,
+      coverageLevel: "national",
+      geoType: null,
+      isFct: false,
+    });
+    return {
+      expectedPollingUnits: dir.total,
+      jurisdictionLabel: "Nigeria (36 States & FCT)",
+      scopeLabel,
+      defaultLocation: { level: "national", label: "Nigeria" },
+    };
+  }
+
+  const geoType = items[0]!.geoType;
+  const ids = items.filter((i) => i.geoType === geoType).map((i) => i.geoId);
+  const placeholders = ids.map(() => "?").join(",");
+
+  if (geoType === "ward") {
+    const rows = await database
+      .prepare(
+        `SELECT w.id AS wardId, w.name AS wardName, l.id AS lgaId, l.name AS lgaName,
+                s.id AS stateId, s.name AS stateName, s.region_id AS regionId,
+                (SELECT COUNT(*) FROM geo_polling_units pu WHERE pu.ward_id = w.id) AS puCount
+         FROM geo_wards w
+         JOIN geo_lgas l ON l.id = w.lga_id
+         JOIN geo_states s ON s.id = l.state_id
+         WHERE w.id IN (${placeholders})`,
+      )
+      .bind(...ids)
+      .all<{
+        wardId: string;
+        wardName: string;
+        lgaId: string;
+        lgaName: string;
+        stateId: string;
+        stateName: string;
+        regionId: string;
+        puCount: number;
+      }>();
+    const list = rows.results ?? [];
+    const expected = list.reduce((sum, r) => sum + Number(r.puCount), 0);
+    const first = list[0];
+    const fct = isFctState(first?.stateId, first?.stateName);
+    const scopeLabel = resolveScopeLabel({
+      electionType,
+      position: contestMeta?.position,
+      constituency: contestMeta?.constituency,
+      coverageLevel,
+      geoType: "ward",
+      isFct: fct,
+    });
+    if (list.length === 1 && first) {
+      const lgaSuffix = fct ? "Area Council" : "LGA";
+      const stateSuffix = fct ? "FCT" : `${first.stateName} State`;
+      return {
+        expectedPollingUnits: expected,
+        jurisdictionLabel: `${first.wardName} Ward, ${first.lgaName} ${lgaSuffix}, ${stateSuffix}`,
+        scopeLabel,
+        defaultLocation: {
+          level: "ward",
+          regionId: first.regionId,
+          stateId: first.stateId,
+          lgaId: first.lgaId,
+          wardId: first.wardId,
+          label: `${first.wardName} Ward`,
+        },
+      };
+    }
+    const uniqueLgas = [...new Set(list.map((r) => r.lgaId))];
+    if (uniqueLgas.length === 1 && first) {
+      return {
+        expectedPollingUnits: expected,
+        jurisdictionLabel: `${list.length} Wards in ${first.lgaName} ${fct ? "Area Council" : "LGA"}`,
+        scopeLabel,
+        defaultLocation: {
+          level: "lga",
+          regionId: first.regionId,
+          stateId: first.stateId,
+          lgaId: first.lgaId,
+          label: `${first.lgaName} ${fct ? "Area Council" : "LGA"}`,
+        },
+      };
+    }
+    return {
+      expectedPollingUnits: expected,
+      jurisdictionLabel: `${list.length} Wards`,
+      scopeLabel,
+      defaultLocation: { level: "national", label: "Nigeria" },
+    };
+  }
+
+  if (geoType === "lga") {
+    const rows = await database
+      .prepare(
+        `SELECT l.id AS lgaId, l.name AS lgaName, s.id AS stateId, s.name AS stateName, s.region_id AS regionId,
+                (SELECT COUNT(*) FROM geo_polling_units pu JOIN geo_wards w ON w.id = pu.ward_id WHERE w.lga_id = l.id) AS puCount
+         FROM geo_lgas l
+         JOIN geo_states s ON s.id = l.state_id
+         WHERE l.id IN (${placeholders})`,
+      )
+      .bind(...ids)
+      .all<{
+        lgaId: string;
+        lgaName: string;
+        stateId: string;
+        stateName: string;
+        regionId: string;
+        puCount: number;
+      }>();
+    const list = rows.results ?? [];
+    const expected = list.reduce((sum, r) => sum + Number(r.puCount), 0);
+    const first = list[0];
+    const fct = isFctState(first?.stateId, first?.stateName);
+    const scopeLabel = resolveScopeLabel({
+      electionType,
+      position: contestMeta?.position,
+      constituency: contestMeta?.constituency,
+      coverageLevel,
+      geoType: "lga",
+      isFct: fct,
+    });
+    if (list.length === 1 && first) {
+      const lgaSuffix = fct ? "Area Council" : "LGA";
+      const stateSuffix = fct ? "FCT" : `${first.stateName} State`;
+      return {
+        expectedPollingUnits: expected,
+        jurisdictionLabel: contestMeta?.constituency
+          ? `${contestMeta.constituency} (${first.lgaName} ${lgaSuffix}, ${stateSuffix})`
+          : `${first.lgaName} ${lgaSuffix}, ${stateSuffix}`,
+        scopeLabel,
+        defaultLocation: {
+          level: "lga",
+          regionId: first.regionId,
+          stateId: first.stateId,
+          lgaId: first.lgaId,
+          label: `${first.lgaName} ${lgaSuffix}`,
+        },
+      };
+    }
+    const uniqueStates = [...new Set(list.map((r) => r.stateId))];
+    if (uniqueStates.length === 1 && first) {
+      const names = list.map((r) => r.lgaName).join(", ");
+      const stateSuffix = fct ? "FCT" : `${first.stateName} State`;
+      return {
+        expectedPollingUnits: expected,
+        jurisdictionLabel: contestMeta?.constituency
+          ? `${contestMeta.constituency} (${names}, ${stateSuffix})`
+          : `${names}, ${stateSuffix}`,
+        scopeLabel,
+        defaultLocation: {
+          level: "state",
+          regionId: first.regionId,
+          stateId: first.stateId,
+          label: contestMeta?.constituency ?? stateSuffix,
+        },
+      };
+    }
+    return {
+      expectedPollingUnits: expected,
+      jurisdictionLabel: contestMeta?.constituency ?? `${list.length} LGAs`,
+      scopeLabel,
+      defaultLocation: { level: "national", label: "Nigeria" },
+    };
+  }
+
+  if (geoType === "state") {
+    const allStates = await loadAllStatesDirectory(database, options);
+    const byId = new Map(allStates.rows.map((r) => [r.id, r]));
+    const matched = ids.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => Boolean(r));
+    const expected = matched.reduce((sum, r) => sum + r.expectedPollingUnits, 0);
+    const first = matched[0];
+    const fct = isFctState(first?.id, first?.name);
+    const scopeLabel = resolveScopeLabel({
+      electionType,
+      position: contestMeta?.position,
+      constituency: contestMeta?.constituency,
+      coverageLevel,
+      geoType: "state",
+      isFct: fct,
+    });
+    if (matched.length === 1 && first) {
+      const label = fct ? "FCT" : `${first.name} State`;
+      return {
+        expectedPollingUnits: expected,
+        jurisdictionLabel: label,
+        scopeLabel,
+        defaultLocation: {
+          level: "state",
+          regionId: first.regionId,
+          stateId: first.id,
+          label,
+        },
+      };
+    }
+    return {
+      expectedPollingUnits: expected,
+      jurisdictionLabel: matched.map((m) => m.name).join(", ") || `${ids.length} States`,
+      scopeLabel,
+      defaultLocation: { level: "national", label: "Nigeria" },
+    };
+  }
+
+  if (geoType === "region") {
+    const dir = await loadRegionDirectory(database, options);
+    const expected = dir.rows
+      .filter((r) => ids.includes(r.regionId))
+      .reduce((sum, r) => sum + r.expectedPollingUnits, 0);
+    const scopeLabel = resolveScopeLabel({
+      electionType,
+      position: contestMeta?.position,
+      constituency: contestMeta?.constituency,
+      coverageLevel,
+      geoType: "region",
+      isFct: false,
+    });
+    if (ids.length === 1) {
+      const rId = ids[0]!;
+      const label = REGION_LABELS[rId] ?? rId;
+      return {
+        expectedPollingUnits: expected,
+        jurisdictionLabel: `${label} Zone`,
+        scopeLabel,
+        defaultLocation: { level: "region", regionId: rId, label },
+      };
+    }
+    return {
+      expectedPollingUnits: expected,
+      jurisdictionLabel: ids.map((r) => REGION_LABELS[r] ?? r).join(", "),
+      scopeLabel,
+      defaultLocation: { level: "national", label: "Nigeria" },
+    };
+  }
+
+  // polling_unit
+  return {
+    expectedPollingUnits: ids.length,
+    jurisdictionLabel: `${ids.length} Polling Unit${ids.length === 1 ? "" : "s"}`,
+    scopeLabel: "Polling Unit",
+    defaultLocation:
+      ids.length === 1
+        ? { level: "polling_unit", pollingUnitId: ids[0]!, label: "Polling Unit" }
+        : { level: "national", label: "Nigeria" },
+  };
+}
+
+async function enrichPublishedElections(
+  database: D1Database,
+  rows: Array<{
+    id: string;
+    name: string;
+    electionType: string;
+    electionDate: string;
+    year: number;
+    coverageLevel: string;
+    description: string | null;
+    publishedContestCount: number;
+    latestPublishedAt: string;
+    latestUpdatedAt: string;
+  }>,
+  options?: { edgeCache?: boolean },
+): Promise<PublicPublishedElection[]> {
+  if (rows.length === 0) return [];
+  const electionIds = rows.map((r) => r.id);
+  const elPlaceholders = electionIds.map(() => "?").join(",");
+
+  const [contestStatsRes, partyStatsRes, electionCovRes, contestCovRes] = await Promise.all([
+    database
+      .prepare(
+        `SELECT
+           p.election_id AS electionId,
+           p.contest_id AS contestId,
+           c.name AS contestName,
+           c.position AS position,
+           c.constituency AS constituency,
+           c.scope_level AS scopeLevel,
+           c.sort_order AS sortOrder,
+           p.include_public_evidence AS includePublicEvidence,
+           COUNT(DISTINCT CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.polling_unit_id END) AS publishedPus,
+           COALESCE(SUM(CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.total_valid_votes ELSE 0 END), 0) AS totalValidVotes,
+           COALESCE(SUM(CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.total_votes_cast ELSE 0 END), 0) AS totalVotesCast
+         FROM result_publications p
+         JOIN election_contests c ON c.id = p.contest_id
+         LEFT JOIN result_submissions rs
+           ON rs.election_id = p.election_id
+          AND rs.contest_id = p.contest_id
+          AND rs.status IN ('SUBMITTED', 'CORRECTED')
+         WHERE p.status = 'PUBLISHED' AND p.election_id IN (${elPlaceholders})
+         GROUP BY p.election_id, p.contest_id
+         ORDER BY c.sort_order ASC, c.name COLLATE NOCASE ASC`,
+      )
+      .bind(...electionIds)
+      .all<{
+        electionId: string;
+        contestId: string;
+        contestName: string;
+        position: string;
+        constituency: string | null;
+        scopeLevel: string;
+        sortOrder: number;
+        includePublicEvidence: number;
+        publishedPus: number;
+        totalValidVotes: number;
+        totalVotesCast: number;
+      }>(),
+    database
+      .prepare(
+        `SELECT
+           rs.election_id AS electionId,
+           rs.contest_id AS contestId,
+           pp.id AS partyId,
+           pp.acronym AS partyAcronym,
+           pp.name AS partyName,
+           COALESCE(SUM(rpv.votes), 0) AS votes
+         FROM result_publications p
+         JOIN result_submissions rs
+           ON rs.election_id = p.election_id
+          AND rs.contest_id = p.contest_id
+          AND rs.status IN ('SUBMITTED', 'CORRECTED')
+         JOIN result_party_votes rpv ON rpv.submission_id = rs.id
+         JOIN political_parties pp ON pp.id = rpv.party_id
+         WHERE p.status = 'PUBLISHED' AND p.election_id IN (${elPlaceholders})
+         GROUP BY rs.election_id, rs.contest_id, pp.id
+         ORDER BY votes DESC, pp.acronym COLLATE NOCASE ASC`,
+      )
+      .bind(...electionIds)
+      .all<{
+        electionId: string;
+        contestId: string;
+        partyId: string;
+        partyAcronym: string;
+        partyName: string;
+        votes: number;
+      }>(),
+    database
+      .prepare(
+        `SELECT election_id AS electionId, geo_type AS geoType, geo_id AS geoId
+         FROM election_coverage_items
+         WHERE election_id IN (${elPlaceholders})`,
+      )
+      .bind(...electionIds)
+      .all<{ electionId: string; geoType: string; geoId: string }>(),
+    database
+      .prepare(
+        `SELECT c.election_id AS electionId, ci.contest_id AS contestId, ci.geo_type AS geoType, ci.geo_id AS geoId
+         FROM contest_coverage_items ci
+         JOIN election_contests c ON c.id = ci.contest_id
+         WHERE c.election_id IN (${elPlaceholders})`,
+      )
+      .bind(...electionIds)
+      .all<{ electionId: string; contestId: string; geoType: string; geoId: string }>(),
+  ]);
+
+  const contestsByElection = new Map<string, typeof contestStatsRes.results>();
+  for (const row of contestStatsRes.results ?? []) {
+    const arr = contestsByElection.get(row.electionId) ?? [];
+    arr.push(row);
+    contestsByElection.set(row.electionId, arr);
+  }
+
+  const partiesByContest = new Map<string, typeof partyStatsRes.results>();
+  for (const row of partyStatsRes.results ?? []) {
+    const arr = partiesByContest.get(row.contestId) ?? [];
+    arr.push(row);
+    partiesByContest.set(row.contestId, arr);
+  }
+
+  const elCovMap = new Map<string, RawCovItem[]>();
+  for (const row of electionCovRes.results ?? []) {
+    const arr = elCovMap.get(row.electionId) ?? [];
+    arr.push({ geoType: row.geoType, geoId: row.geoId });
+    elCovMap.set(row.electionId, arr);
+  }
+
+  const ctCovMap = new Map<string, RawCovItem[]>();
+  for (const row of contestCovRes.results ?? []) {
+    const arr = ctCovMap.get(row.contestId) ?? [];
+    arr.push({ geoType: row.geoType, geoId: row.geoId });
+    ctCovMap.set(row.contestId, arr);
+  }
+
+  const enriched: PublicPublishedElection[] = [];
+  for (const row of rows) {
+    const contests = contestsByElection.get(row.id) ?? [];
+    const primary = contests[0] ?? null;
+    const elCov = elCovMap.get(row.id) ?? [];
+
+    let totalPublishedPus = 0;
+    let totalExpectedPus = 0;
+    let totalValidVotes = 0;
+    let totalVotesCast = 0;
+    let hasPublicEvidence = false;
+    let primaryMeta: Awaited<ReturnType<typeof resolveCoverageMetadata>> | null = null;
+    const jurisdictionParts: string[] = [];
+
+    for (const c of contests) {
+      totalPublishedPus += Number(c.publishedPus);
+      totalValidVotes += Number(c.totalValidVotes);
+      totalVotesCast += Number(c.totalVotesCast);
+      if (c.includePublicEvidence) hasPublicEvidence = true;
+      const cCov = ctCovMap.get(c.contestId) ?? [];
+      const effectiveCov = cCov.length > 0 ? cCov : elCov;
+      const effectiveLevel = cCov.length > 0 ? cCov[0]!.geoType : row.coverageLevel;
+      const meta = await resolveCoverageMetadata(
+        database,
+        row.electionType,
+        effectiveLevel,
+        effectiveCov,
+        { position: c.position, constituency: c.constituency },
+        options,
+      );
+      totalExpectedPus += meta.expectedPollingUnits;
+      if (!primaryMeta) primaryMeta = meta;
+      if (meta.jurisdictionLabel && !jurisdictionParts.includes(meta.jurisdictionLabel)) {
+        jurisdictionParts.push(meta.jurisdictionLabel);
+      }
+    }
+
+    if (!primaryMeta) {
+      primaryMeta = await resolveCoverageMetadata(
+        database,
+        row.electionType,
+        row.coverageLevel,
+        elCov,
+        undefined,
+        options,
+      );
+      totalExpectedPus = primaryMeta.expectedPollingUnits;
+    }
+
+    // Leading party for single-contest elections (for multi-contest elections, each contest has its own race)
+    let leadingParty: PublicElectionSummary["leadingParty"] = null;
+    if (contests.length === 1 && primary) {
+      const pRows = partiesByContest.get(primary.contestId) ?? [];
+      const top = pRows[0];
+      if (top && Number(top.votes) > 0) {
+        const tied = pRows.filter((p) => Number(p.votes) === Number(top.votes));
+        if (tied.length === 1) {
+          const valid = Number(primary.totalValidVotes);
+          leadingParty = {
+            partyId: top.partyId,
+            partyAcronym: top.partyAcronym,
+            partyName: top.partyName,
+            votes: Number(top.votes),
+            percentage: valid > 0 ? Math.round((Number(top.votes) / valid) * 1000) / 10 : 0,
+          };
+        }
+      }
+    }
+
+    const unpublished = Math.max(0, totalExpectedPus - totalPublishedPus);
+    const coveragePercent =
+      totalExpectedPus > 0
+        ? Math.round((totalPublishedPus / totalExpectedPus) * 1000) / 10
+        : 0;
+
+    const jurisdictionLabel =
+      contests.length > 1
+        ? jurisdictionParts.slice(0, 2).join(" · ") +
+          (jurisdictionParts.length > 2 ? ` +${jurisdictionParts.length - 2} more` : "")
+        : primaryMeta.jurisdictionLabel;
+
+    const electionCategory = resolveElectionCategory({
+      electionType: row.electionType,
+      electionName: row.name,
+      coverageLevel: row.coverageLevel,
+      positions: contests.map((c) => c.position),
+    });
+
+    enriched.push({
+      ...mapElection(row),
+      summary: {
+        publishedPollingUnits: totalPublishedPus,
+        expectedPollingUnits: totalExpectedPus,
+        unpublishedPollingUnits: unpublished,
+        coveragePercent,
+        totalValidVotes,
+        totalVotesCast,
+        leadingParty,
+        primaryContestId: primary?.contestId ?? null,
+        primaryContestName: primary?.contestName ?? null,
+        primaryPosition: primary?.position ?? null,
+        primaryConstituency: primary?.constituency ?? null,
+        electionCategory,
+        jurisdictionLabel,
+        scopeLabel: primaryMeta.scopeLabel,
+        defaultLocation: primaryMeta.defaultLocation,
+        isSynthetic: isSyntheticRecord(row.name, row.description),
+        hasPublicEvidence,
+      },
+    });
+  }
+
+  return enriched;
+}
+
 export async function listPublicElections(
   database: D1Database,
   query: { search?: string; electionType?: string; page: number; pageSize: number },
+  options?: { edgeCache?: boolean },
 ) {
   const all = (await listPublishedElectionRows(database)).results ?? [];
   const needle = query.search?.trim().toLowerCase() ?? "";
@@ -157,7 +780,8 @@ export async function listPublicElections(
     );
   });
   const offset = (query.page - 1) * query.pageSize;
-  const items = filtered.slice(offset, offset + query.pageSize).map(mapElection);
+  const pageRows = filtered.slice(offset, offset + query.pageSize);
+  const items = await enrichPublishedElections(database, pageRows, options);
   const latest = items[0]?.latestUpdatedAt ?? new Date(0).toISOString();
   return {
     total: filtered.length,
@@ -168,69 +792,144 @@ export async function listPublicElections(
   };
 }
 
-export async function getPublicElection(database: D1Database, electionId: string) {
+export async function getPublicElection(
+  database: D1Database,
+  electionId: string,
+  options?: { edgeCache?: boolean },
+) {
   const all = (await listPublishedElectionRows(database)).results ?? [];
   const row = all.find((item) => item.id === electionId);
   if (!row) {
     throw new AppError(404, "NOT_PUBLISHED", "This election has no active published results.");
   }
-  const contests = await listPublicContests(database, electionId);
+  const [enrichedList, contests] = await Promise.all([
+    enrichPublishedElections(database, [row], options),
+    listPublicContests(database, electionId, options),
+  ]);
   return {
-    election: mapElection(row),
+    election: enrichedList[0]!,
     contests: contests.items,
     ...publicCacheMeta(row.latestUpdatedAt),
   };
 }
 
-export async function listPublicContests(database: D1Database, electionId: string) {
-  const rows = await database
-    .prepare(
-      `SELECT c.id AS id,
-              c.election_id AS electionId,
-              c.name AS name,
-              c.position AS position,
-              c.constituency AS constituency,
-              p.id AS publicationId,
-              p.published_at AS publishedAt,
-              p.updated_at AS updatedAt,
-              p.include_reporting_progress AS includeReportingProgress,
-              p.include_public_evidence AS includePublicEvidence,
-              p.version AS version
-       FROM result_publications p
-       JOIN election_contests c ON c.id = p.contest_id
-       WHERE p.status = 'PUBLISHED' AND p.election_id = ?
-       ORDER BY c.sort_order ASC, c.name COLLATE NOCASE ASC`,
-    )
-    .bind(electionId)
-    .all<{
-      id: string;
-      electionId: string;
-      name: string;
-      position: string;
-      constituency: string | null;
-      publicationId: string;
-      publishedAt: string;
-      updatedAt: string;
-      includeReportingProgress: number;
-      includePublicEvidence: number;
-      version: number;
-    }>();
-  const items: PublicPublishedContest[] = (rows.results ?? []).map((row) => ({
-    id: row.id,
-    electionId: row.electionId,
-    name: row.name,
-    position: row.position,
-    constituency: row.constituency,
-    publicationId: row.publicationId,
-    publishedAt: row.publishedAt,
-    updatedAt: row.updatedAt,
-    includeReportingProgress: Boolean(row.includeReportingProgress),
-    includePublicEvidence: Boolean(row.includePublicEvidence),
-    version: row.version,
-  }));
-  if (items.length === 0) {
+export async function listPublicContests(
+  database: D1Database,
+  electionId: string,
+  options?: { edgeCache?: boolean },
+) {
+  const [rows, electionRow, elCovRows, ctCovRows] = await Promise.all([
+    database
+      .prepare(
+        `SELECT c.id AS id,
+                c.election_id AS electionId,
+                c.name AS name,
+                c.position AS position,
+                c.constituency AS constituency,
+                c.scope_level AS scopeLevel,
+                p.id AS publicationId,
+                p.published_at AS publishedAt,
+                p.updated_at AS updatedAt,
+                p.include_reporting_progress AS includeReportingProgress,
+                p.include_public_evidence AS includePublicEvidence,
+                p.version AS version,
+                COUNT(DISTINCT CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.polling_unit_id END) AS publishedPus,
+                COALESCE(SUM(CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.total_valid_votes ELSE 0 END), 0) AS totalValidVotes
+         FROM result_publications p
+         JOIN election_contests c ON c.id = p.contest_id
+         LEFT JOIN result_submissions rs
+           ON rs.election_id = p.election_id
+          AND rs.contest_id = p.contest_id
+          AND rs.status IN ('SUBMITTED', 'CORRECTED')
+         WHERE p.status = 'PUBLISHED' AND p.election_id = ?
+         GROUP BY p.id, c.id
+         ORDER BY c.sort_order ASC, c.name COLLATE NOCASE ASC`,
+      )
+      .bind(electionId)
+      .all<{
+        id: string;
+        electionId: string;
+        name: string;
+        position: string;
+        constituency: string | null;
+        scopeLevel: string;
+        publicationId: string;
+        publishedAt: string;
+        updatedAt: string;
+        includeReportingProgress: number;
+        includePublicEvidence: number;
+        version: number;
+        publishedPus: number;
+        totalValidVotes: number;
+      }>(),
+    database
+      .prepare(`SELECT election_type AS electionType, coverage_level AS coverageLevel FROM elections WHERE id = ? LIMIT 1`)
+      .bind(electionId)
+      .first<{ electionType: string; coverageLevel: string }>(),
+    database
+      .prepare(`SELECT geo_type AS geoType, geo_id AS geoId FROM election_coverage_items WHERE election_id = ?`)
+      .bind(electionId)
+      .all<RawCovItem>(),
+    database
+      .prepare(
+        `SELECT ci.contest_id AS contestId, ci.geo_type AS geoType, ci.geo_id AS geoId
+         FROM contest_coverage_items ci
+         JOIN election_contests c ON c.id = ci.contest_id
+         WHERE c.election_id = ?`,
+      )
+      .bind(electionId)
+      .all<{ contestId: string; geoType: string; geoId: string }>(),
+  ]);
+
+  const rawList = rows.results ?? [];
+  if (rawList.length === 0) {
     throw new AppError(404, "NOT_PUBLISHED", "No published contests for this election.");
   }
+
+  const elCov = elCovRows.results ?? [];
+  const ctCovByContest = new Map<string, RawCovItem[]>();
+  for (const r of ctCovRows.results ?? []) {
+    const arr = ctCovByContest.get(r.contestId) ?? [];
+    arr.push({ geoType: r.geoType, geoId: r.geoId });
+    ctCovByContest.set(r.contestId, arr);
+  }
+
+  const items: PublicPublishedContest[] = [];
+  for (const row of rawList) {
+    const cCov = ctCovByContest.get(row.id) ?? [];
+    const effectiveCov = cCov.length > 0 ? cCov : elCov;
+    const effectiveLevel =
+      cCov.length > 0 ? cCov[0]!.geoType : (electionRow?.coverageLevel ?? "national");
+    const meta = await resolveCoverageMetadata(
+      database,
+      electionRow?.electionType ?? "Presidential Election",
+      effectiveLevel,
+      effectiveCov,
+      { position: row.position, constituency: row.constituency },
+      options,
+    );
+    items.push({
+      id: row.id,
+      electionId: row.electionId,
+      name: row.name,
+      position: row.position,
+      constituency: row.constituency,
+      scopeLevel: row.scopeLevel as ContestScopeLevel,
+      publicationId: row.publicationId,
+      publishedAt: row.publishedAt,
+      updatedAt: row.updatedAt,
+      includeReportingProgress: Boolean(row.includeReportingProgress),
+      includePublicEvidence: Boolean(row.includePublicEvidence),
+      version: row.version,
+      publishedPollingUnits: Number(row.publishedPus),
+      expectedPollingUnits: meta.expectedPollingUnits,
+      totalValidVotes: Number(row.totalValidVotes),
+      defaultLocation: meta.defaultLocation,
+      jurisdictionLabel: meta.jurisdictionLabel,
+      scopeLabel: meta.scopeLabel,
+    });
+  }
+
   const latest = items.reduce(
     (max, item) => (item.updatedAt > max ? item.updatedAt : max),
     items[0]!.updatedAt,
@@ -238,12 +937,17 @@ export async function listPublicContests(database: D1Database, electionId: strin
   return { items, ...publicCacheMeta(latest) };
 }
 
-async function requirePublishedContest(database: D1Database, electionId: string, contestId: string) {
+async function requirePublishedContest(
+  database: D1Database,
+  electionId: string,
+  contestId: string,
+  options?: { edgeCache?: boolean },
+) {
   const publication = await getActivePublication(database, electionId, contestId);
   if (!publication) {
     throw new AppError(404, "NOT_PUBLISHED", "This contest is not publicly published.");
   }
-  const electionBundle = await getPublicElection(database, electionId);
+  const electionBundle = await getPublicElection(database, electionId, options);
   const contest = electionBundle.contests.find((item) => item.id === contestId);
   if (!contest) {
     throw new AppError(404, "NOT_PUBLISHED", "This contest is not publicly published.");
@@ -706,6 +1410,7 @@ async function listChildren(
         binds: [location.stateId],
       }),
     ]);
+    const fct = isFctState(location.stateId, null);
     return {
       children: geoDir.rows.map((row) => ({
         level: "lga" as const,
@@ -714,6 +1419,7 @@ async function listChildren(
         code: row.code,
         publishedPollingUnits: published.get(row.id) ?? 0,
         expectedPollingUnits: row.expectedPollingUnits,
+        isFct: fct,
       })),
       expectedFromChildren: geoDir.total,
     };
@@ -806,6 +1512,7 @@ export async function getPublicAggregate(
     database,
     electionId,
     contestId,
+    options,
   );
 
   // Unpublished locations must not appear as zero-vote results at PU level.
@@ -839,9 +1546,26 @@ export async function getPublicAggregate(
   ]);
 
   const usesNationalDirectory = location.level === "national" && coverage.sql === "";
-  const nationalDirectory = usesNationalDirectory
-    ? await loadRegionDirectory(database, { edgeCache: options?.edgeCache })
-    : null;
+  const [nationalDirectory, allStatesDir, publishedByState] = usesNationalDirectory
+    ? await Promise.all([
+        loadRegionDirectory(database, { edgeCache: options?.edgeCache }),
+        loadAllStatesDirectory(database, { edgeCache: options?.edgeCache }),
+        publishedCountsByGroup(database, electionId, contestId, "s.id"),
+      ])
+    : [null, null, null];
+
+  const stateChildren: PublicGeoChild[] | undefined = allStatesDir
+    ? allStatesDir.rows.map((row) => ({
+        level: "state" as const,
+        id: row.id,
+        name: row.name,
+        code: row.code,
+        publishedPollingUnits: publishedByState?.get(row.id) ?? 0,
+        expectedPollingUnits: row.expectedPollingUnits,
+        regionId: row.regionId,
+        isFct: isFctState(row.id, row.name),
+      }))
+    : undefined;
 
   const { children, expectedFromChildren } = await listChildren(
     database,
@@ -962,6 +1686,7 @@ export async function getPublicAggregate(
         }
       : null,
     children,
+    ...(stateChildren ? { stateChildren } : {}),
     pollingUnitResult,
     leadingParty,
     ...publicCacheMeta(publication.updatedAt),
@@ -1108,6 +1833,7 @@ export async function publicSearch(
     pageSize: 100,
   });
 
+  const like = `%${needle}%`;
   const contestRows = needle
     ? await database
         .prepare(
@@ -1120,11 +1846,11 @@ export async function publicSearch(
            JOIN election_contests c ON c.id = p.contest_id
            JOIN elections e ON e.id = p.election_id
            WHERE p.status = 'PUBLISHED'
-             AND (c.name LIKE ? OR c.position LIKE ? OR e.name LIKE ?)
+             AND (c.name LIKE ? OR c.position LIKE ? OR COALESCE(c.constituency, '') LIKE ? OR e.name LIKE ?)
            ORDER BY p.updated_at DESC
            LIMIT 50`,
         )
-        .bind(`%${needle}%`, `%${needle}%`, `%${needle}%`)
+        .bind(like, like, like, like)
         .all<{
           id: string;
           electionId: string;
@@ -1141,30 +1867,82 @@ export async function publicSearch(
         }>()
     : { results: [] as Array<never> };
 
+  // Strictly search geography that has actual published submissions in active published contests
+  // (never leak unpublished polling units or cross-join states outside an election's coverage).
   const geography =
     needle.length >= 2
       ? await database
           .prepare(
-            `SELECT 'state' AS level, s.id AS id, s.name AS name, s.code AS code,
-                    p.election_id AS electionId, p.contest_id AS contestId,
-                    e.name AS electionName, c.name AS contestName
-             FROM geo_states s
-             JOIN result_publications p ON p.status = 'PUBLISHED'
-             JOIN elections e ON e.id = p.election_id
-             JOIN election_contests c ON c.id = p.contest_id
-             WHERE s.name LIKE ? OR s.code LIKE ?
-             UNION ALL
-             SELECT 'lga', l.id, l.name, l.code, p.election_id, p.contest_id, e.name, c.name
-             FROM geo_lgas l
-             JOIN result_publications p ON p.status = 'PUBLISHED'
-             JOIN elections e ON e.id = p.election_id
-             JOIN election_contests c ON c.id = p.contest_id
-             WHERE l.name LIKE ? OR l.code LIKE ?
-             LIMIT 40`,
+            `SELECT * FROM (
+               SELECT DISTINCT 'state' AS level, s.id AS id, s.name AS name, s.code AS code,
+                      p.election_id AS electionId, p.contest_id AS contestId,
+                      e.name AS electionName, c.name AS contestName,
+                      NULL AS parentLabel
+               FROM result_submissions rs
+               JOIN result_publications p
+                 ON p.election_id = rs.election_id AND p.contest_id = rs.contest_id AND p.status = 'PUBLISHED'
+               JOIN elections e ON e.id = p.election_id
+               JOIN election_contests c ON c.id = p.contest_id
+               JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+               JOIN geo_wards w ON w.id = pu.ward_id
+               JOIN geo_lgas l ON l.id = w.lga_id
+               JOIN geo_states s ON s.id = l.state_id
+               WHERE rs.status IN ('SUBMITTED', 'CORRECTED')
+                 AND (s.name LIKE ? OR s.code LIKE ?)
+               UNION ALL
+               SELECT DISTINCT 'lga' AS level, l.id AS id, l.name AS name, l.code AS code,
+                      p.election_id AS electionId, p.contest_id AS contestId,
+                      e.name AS electionName, c.name AS contestName,
+                      CASE WHEN s.id = 'st-37' THEN 'FCT' ELSE s.name || ' State' END AS parentLabel
+               FROM result_submissions rs
+               JOIN result_publications p
+                 ON p.election_id = rs.election_id AND p.contest_id = rs.contest_id AND p.status = 'PUBLISHED'
+               JOIN elections e ON e.id = p.election_id
+               JOIN election_contests c ON c.id = p.contest_id
+               JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+               JOIN geo_wards w ON w.id = pu.ward_id
+               JOIN geo_lgas l ON l.id = w.lga_id
+               JOIN geo_states s ON s.id = l.state_id
+               WHERE rs.status IN ('SUBMITTED', 'CORRECTED')
+                 AND (l.name LIKE ? OR l.code LIKE ?)
+               UNION ALL
+               SELECT DISTINCT 'ward' AS level, w.id AS id, w.name AS name, w.code AS code,
+                      p.election_id AS electionId, p.contest_id AS contestId,
+                      e.name AS electionName, c.name AS contestName,
+                      l.name || CASE WHEN s.id = 'st-37' THEN ' Area Council, FCT' ELSE ' LGA, ' || s.name END AS parentLabel
+               FROM result_submissions rs
+               JOIN result_publications p
+                 ON p.election_id = rs.election_id AND p.contest_id = rs.contest_id AND p.status = 'PUBLISHED'
+               JOIN elections e ON e.id = p.election_id
+               JOIN election_contests c ON c.id = p.contest_id
+               JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+               JOIN geo_wards w ON w.id = pu.ward_id
+               JOIN geo_lgas l ON l.id = w.lga_id
+               JOIN geo_states s ON s.id = l.state_id
+               WHERE rs.status IN ('SUBMITTED', 'CORRECTED')
+                 AND (w.name LIKE ? OR w.code LIKE ?)
+               UNION ALL
+               SELECT DISTINCT 'polling_unit' AS level, pu.id AS id, pu.name AS name, pu.code AS code,
+                      p.election_id AS electionId, p.contest_id AS contestId,
+                      e.name AS electionName, c.name AS contestName,
+                      w.name || ' Ward, ' || l.name || CASE WHEN s.id = 'st-37' THEN ' Area Council, FCT' ELSE ' LGA, ' || s.name END AS parentLabel
+               FROM result_submissions rs
+               JOIN result_publications p
+                 ON p.election_id = rs.election_id AND p.contest_id = rs.contest_id AND p.status = 'PUBLISHED'
+               JOIN elections e ON e.id = p.election_id
+               JOIN election_contests c ON c.id = p.contest_id
+               JOIN geo_polling_units pu ON pu.id = rs.polling_unit_id
+               JOIN geo_wards w ON w.id = pu.ward_id
+               JOIN geo_lgas l ON l.id = w.lga_id
+               JOIN geo_states s ON s.id = l.state_id
+               WHERE rs.status IN ('SUBMITTED', 'CORRECTED')
+                 AND (pu.name LIKE ? OR pu.code LIKE ? OR pu.id LIKE ?)
+             )
+             LIMIT 60`,
           )
-          .bind(`%${needle}%`, `%${needle}%`, `%${needle}%`, `%${needle}%`)
+          .bind(like, like, like, like, like, like, like, like, like)
           .all<{
-            level: "state" | "lga";
+            level: "state" | "lga" | "ward" | "polling_unit";
             id: string;
             name: string;
             code: string | null;
@@ -1172,6 +1950,7 @@ export async function publicSearch(
             contestId: string;
             electionName: string;
             contestName: string;
+            parentLabel: string | null;
           }>()
       : { results: [] as Array<never> };
 
@@ -1208,6 +1987,7 @@ export async function publicSearch(
       contestId: row.contestId,
       electionName: row.electionName,
       contestName: row.contestName,
+      parentLabel: row.parentLabel,
     })),
     updatedAt: electionsList.updatedAt,
     cacheControl: electionsList.cacheControl,

@@ -140,7 +140,7 @@ publicRoutes.get("/elections", async (c) => {
     edgeCache,
     key,
     PUBLIC_LIST_CACHE_TTL_MS,
-    () => listPublicElections(c.env.DB, query),
+    () => listPublicElections(c.env.DB, query, { edgeCache }),
   );
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
   c.header("x-cache", cacheState);
@@ -156,7 +156,7 @@ publicRoutes.get("/elections/:electionId", async (c) => {
     edgeCache,
     `public-election|${electionId}`,
     PUBLIC_LIST_CACHE_TTL_MS,
-    () => getPublicElection(c.env.DB, electionId),
+    () => getPublicElection(c.env.DB, electionId, { edgeCache }),
   );
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
   c.header("x-cache", cacheState);
@@ -172,7 +172,7 @@ publicRoutes.get("/elections/:electionId/contests", async (c) => {
     edgeCache,
     `public-contests|${electionId}`,
     PUBLIC_LIST_CACHE_TTL_MS,
-    () => listPublicContests(c.env.DB, electionId),
+    () => listPublicContests(c.env.DB, electionId, { edgeCache }),
   );
   withCacheHeaders(c, data.cacheControl, data.updatedAt);
   c.header("x-cache", cacheState);
@@ -272,6 +272,17 @@ publicRoutes.get("/evidence/:evidenceId/download", async (c) => {
   const evidenceId = c.req.param("evidenceId");
   if (!evidenceId) throw new AppError(400, "VALIDATION_ERROR", "evidenceId is required.");
   const authz = await authorizePublicEvidenceDownload(c.env, evidenceId);
+  if (c.req.query("redirect") === "1" && authz.downloadUrl) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: authz.downloadUrl,
+        "cache-control": "private, no-store",
+        "access-control-allow-origin": "*",
+        "x-request-id": c.get("requestId"),
+      },
+    });
+  }
   if (authz.downloadUrl) {
     c.header("Cache-Control", "private, no-store");
     return ok(c, {

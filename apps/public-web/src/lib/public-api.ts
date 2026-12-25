@@ -202,12 +202,15 @@ export function decodePublicLocation(raw?: string): {
 
 export function formatDate(value?: string | null) {
   if (!value) return "—";
-  const date = new Date(value);
+  // Parse YYYY-MM-DD in UTC so calendar dates never shift backward across local timezones.
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(dateOnly ? `${value}T00:00:00Z` : value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString("en-GB", {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: "UTC",
   });
 }
 
@@ -215,15 +218,92 @@ export function formatDateTime(value?: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
+  return `${date.toLocaleString("en-GB", {
     year: "numeric",
     month: "short",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
+    hour12: false,
+    timeZone: "UTC",
+  })} UTC`;
 }
 
 export function formatNumber(value: number) {
   return new Intl.NumberFormat().format(value);
+}
+
+export function electionDisplayCategory(election: PublicPublishedElection): string {
+  if (election.summary?.electionCategory) return election.summary.electionCategory;
+  const n = election.name.toLowerCase();
+  if (election.coverageLevel === "ward" || n.includes("councillor")) {
+    return "Councillorship Election";
+  }
+  if (election.electionType === "FCT Area Council Election") {
+    return "FCT Area Council Chairmanship Election";
+  }
+  if (election.electionType === "Local Government Election") {
+    return "Local Government Chairmanship Election";
+  }
+  if (election.electionType === "State Assembly Election") {
+    return "State House of Assembly Election";
+  }
+  if (election.electionType === "National Assembly Election") {
+    return n.includes("house of representatives")
+      ? "House of Representatives Election"
+      : "Senate Election";
+  }
+  return election.electionType;
+}
+
+export function electionScopeBadge(election: PublicPublishedElection): string {
+  if (election.summary?.scopeLabel) return election.summary.scopeLabel;
+  if (election.coverageLevel === "lga" && election.electionType.includes("FCT")) {
+    return "FCT Area Council";
+  }
+  if (election.coverageLevel === "lga") return "LGA";
+  if (election.coverageLevel === "ward") return "Ward";
+  if (election.coverageLevel === "state") return "State";
+  if (election.coverageLevel === "regional") return "Geopolitical Zone";
+  if (election.coverageLevel === "polling_unit") return "Polling Unit";
+  return "National";
+}
+
+export function isElectionSynthetic(election: PublicPublishedElection): boolean {
+  if (election.summary) return election.summary.isSynthetic;
+  const n = election.name.trim().toLowerCase();
+  return n.includes("[synthetic test]") || n.includes("synthetic") || n === "test election";
+}
+
+export function cleanElectionTitle(name: string): string {
+  return name.replace(/^\[SYNTHETIC TEST\]\s*/i, "").trim();
+}
+
+export function electionEntryHref(
+  election: PublicPublishedElection,
+  contest?: PublicPublishedContest | null,
+): string {
+  const cId = contest?.id ?? election.summary?.primaryContestId;
+  const defaultLoc = contest?.defaultLocation ?? election.summary?.defaultLocation;
+  const loc = defaultLoc ? encodePublicLocation(defaultLoc) : "national";
+  const params = new URLSearchParams();
+  if (cId) params.set("contest", cId);
+  params.set("loc", loc);
+  return `/results/${election.id}?${params.toString()}`;
+}
+
+export function isFctLabel(stateName?: string | null, stateId?: string | null): boolean {
+  return stateId === "st-37" || (stateName ?? "").trim().toUpperCase() === "FCT";
+}
+
+export function formatAdminAreaName(
+  lgaName: string,
+  stateName?: string | null,
+  stateId?: string | null,
+): string {
+  return isFctLabel(stateName, stateId) ? `${lgaName} Area Council` : `${lgaName} LGA`;
+}
+
+export function formatStateLabel(stateName: string, stateId?: string | null): string {
+  return isFctLabel(stateName, stateId) ? "FCT" : `${stateName} State`;
 }

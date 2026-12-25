@@ -37,6 +37,10 @@ const DIRECTORY_KEY = "geo-region-counts-v1";
 const EDGE_URL = "https://erms-internal.local/geo-region-counts-v1";
 
 let productionDirectory: RegionDirectory | null = null;
+let productionAllStatesDir: {
+  rows: Array<GeoChildCountRow & { regionId: string }>;
+  total: number;
+} | null = null;
 const productionStateDirs = new Map<string, GeoChildDirectory>();
 const productionLgaDirs = new Map<string, GeoChildDirectory>();
 const productionWardDirs = new Map<string, GeoChildDirectory>();
@@ -131,6 +135,44 @@ export function loadRegionDirectory(
       await writeEdgeDirectory(directory);
     }
     return directory;
+  });
+}
+
+/** Static PU counts for all 36 states + FCT (for direct National -> State IReV exploration). */
+export function loadAllStatesDirectory(
+  database: D1Database,
+  options?: { edgeCache?: boolean },
+): Promise<{ rows: Array<GeoChildCountRow & { regionId: string }>; total: number }> {
+  if (options?.edgeCache && productionAllStatesDir) {
+    return Promise.resolve(productionAllStatesDir);
+  }
+  return coalesce("geo-all-states-dir-v1", async () => {
+    if (options?.edgeCache && productionAllStatesDir) return productionAllStatesDir;
+    const listed = await database
+      .prepare(
+        `SELECT s.id AS id, s.name AS name, s.code AS code, s.region_id AS regionId,
+                COUNT(pu.id) AS expectedPollingUnits
+         FROM geo_states s
+         JOIN geo_lgas l ON l.state_id = s.id
+         JOIN geo_wards w ON w.lga_id = l.id
+         JOIN geo_polling_units pu ON pu.ward_id = w.id
+         GROUP BY s.id
+         ORDER BY s.name COLLATE NOCASE`,
+      )
+      .all<GeoChildCountRow & { regionId: string }>();
+    const rows = (listed.results ?? []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      regionId: r.regionId,
+      expectedPollingUnits: Number(r.expectedPollingUnits),
+    }));
+    const dir = {
+      rows,
+      total: rows.reduce((sum, r) => sum + r.expectedPollingUnits, 0),
+    };
+    if (options?.edgeCache) productionAllStatesDir = dir;
+    return dir;
   });
 }
 
