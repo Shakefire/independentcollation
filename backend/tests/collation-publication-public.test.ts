@@ -561,11 +561,20 @@ describe("collation, publication, and public results", () => {
       env,
     );
     const nationalBody = await national.json<{
-      data: { children: Array<{ id: string; level: string; publishedPollingUnits: number }> };
+      data: {
+        children: Array<{
+          id: string;
+          level: string;
+          publishedPollingUnits: number;
+          expectedPollingUnits: number;
+        }>;
+      };
     }>();
     const northEast = nationalBody.data.children.find((child) => child.id === "north-east");
     expect(northEast?.level).toBe("region");
     expect(northEast?.publishedPollingUnits).toBeGreaterThanOrEqual(1);
+    expect(northEast?.expectedPollingUnits).toBe(2);
+    expect(nationalBody.data.children.find((child) => child.id === "north-west")).toBeUndefined();
 
     const withdrawn = await authJson(
       "POST",

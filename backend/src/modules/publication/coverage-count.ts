@@ -168,3 +168,71 @@ export async function countActiveSubmissions(
     .first<{ c: number }>();
   return Number(row?.c ?? 0);
 }
+
+/**
+ * SQL fragment that limits polling-unit counts to an election's coverage.
+ * National elections, and elections with no coverage rows, return an empty fragment
+ * so existing full-directory queries stay unchanged.
+ * The fragment uses aliases pu, w, l, and s and must be appended after a WHERE clause.
+ */
+export type CoverageConstraint = {
+  sql: string;
+  binds: string[];
+};
+
+export async function loadCoverageConstraint(
+  database: D1Database,
+  electionId: string,
+): Promise<CoverageConstraint> {
+  const row = await database
+    .prepare(
+      `SELECT e.coverage_level AS coverageLevel,
+              (SELECT COUNT(*) FROM election_coverage_items i WHERE i.election_id = e.id) AS itemCount
+       FROM elections e WHERE e.id = ?`,
+    )
+    .bind(electionId)
+    .first<{ coverageLevel: string; itemCount: number }>();
+  if (!row || row.coverageLevel === "national" || Number(row.itemCount) === 0) {
+    return { sql: "", binds: [] };
+  }
+
+  const geoType = row.coverageLevel === "regional" ? "region" : row.coverageLevel;
+  const items = await database
+    .prepare(
+      `SELECT geo_id AS geoId
+       FROM election_coverage_items
+       WHERE election_id = ? AND geo_type = ?`,
+    )
+    .bind(electionId, geoType)
+    .all<{ geoId: string }>();
+  const ids = (items.results ?? []).map((item) => item.geoId);
+  const column: Record<string, string> = {
+    region: "s.region_id",
+    state: "l.state_id",
+    lga: "w.lga_id",
+    ward: "pu.ward_id",
+    polling_unit: "pu.id",
+  };
+  const columnName = column[geoType];
+  if (!columnName || ids.length === 0) return { sql: " AND 1 = 0", binds: [] };
+  if (ids.length > 80) {
+    return {
+      sql: ` AND EXISTS (
+        SELECT 1 FROM election_coverage_items i
+        WHERE i.election_id = ?
+          AND (
+            (i.geo_type = 'polling_unit' AND i.geo_id = pu.id)
+            OR (i.geo_type = 'ward' AND i.geo_id = pu.ward_id)
+            OR (i.geo_type = 'lga' AND i.geo_id = w.lga_id)
+            OR (i.geo_type = 'state' AND i.geo_id = l.state_id)
+            OR (i.geo_type = 'region' AND i.geo_id = s.region_id)
+          )
+      )`,
+      binds: [electionId],
+    };
+  }
+  return {
+    sql: ` AND ${columnName} IN (${ids.map(() => "?").join(",")})`,
+    binds: ids,
+  };
+}

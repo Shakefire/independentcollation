@@ -1,5 +1,8 @@
 import { AppError } from "../../shared/errors";
-import { expectedPollingUnitsForElection } from "../publication/coverage-count";
+import {
+  expectedPollingUnitsForElection,
+  loadCoverageConstraint,
+} from "../publication/coverage-count";
 
 type GeoScope = {
   level: string;
@@ -110,9 +113,11 @@ export async function collationSummary(database: D1Database, query: GeoScope & {
 
   let expected = (await expectedPollingUnitsForElection(database, query.electionId)).expected;
   // Narrow expected PUs when a sub-national scope is selected.
+  // Limited elections only count polling units inside their coverage.
   if (query.level !== "national") {
     const { where, binds: scopeBinds } = locationFilters(query);
-    const scopeWhere = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const coverage = await loadCoverageConstraint(database, query.electionId);
+    const scopeWhere = where.length ? `WHERE ${where.join(" AND ")}${coverage.sql}` : "";
     const scoped = await database
       .prepare(
         `SELECT COUNT(*) AS c
@@ -122,7 +127,7 @@ export async function collationSummary(database: D1Database, query: GeoScope & {
          JOIN geo_states s ON s.id = l.state_id
          ${scopeWhere}`,
       )
-      .bind(...scopeBinds)
+      .bind(...scopeBinds, ...coverage.binds)
       .first<{ c: number }>();
     expected = Number(scoped?.c ?? 0);
   }
@@ -188,6 +193,11 @@ export async function collationOutstanding(
     "NOT EXISTS (\n      SELECT 1 FROM result_submissions rs\n      WHERE rs.polling_unit_id = pu.id\n        AND rs.election_id = ?\n        AND rs.contest_id = ?\n        AND rs.status IN ('SUBMITTED', 'CORRECTED')\n    )",
   ];
   const binds: unknown[] = [query.electionId, query.contestId];
+  const coverage = await loadCoverageConstraint(database, query.electionId);
+  if (coverage.sql) {
+    where.push(coverage.sql.trim().replace(/^AND\s+/, ""));
+    binds.push(...coverage.binds);
+  }
   if (query.wardId) {
     where.push("w.id = ?");
     binds.push(query.wardId);
