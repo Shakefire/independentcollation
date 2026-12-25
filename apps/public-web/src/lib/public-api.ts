@@ -312,3 +312,73 @@ export function formatAdminAreaName(
 export function formatStateLabel(stateName: string, stateId?: string | null): string {
   return isFctLabel(stateName, stateId) ? "FCT" : `${stateName} State`;
 }
+
+export type ElectionTypeGroup = {
+  slug: string;
+  label: string;
+  categories: readonly string[];
+  supportsStateFilter: boolean;
+};
+
+export const IREV_ELECTION_TYPE_GROUPS: readonly ElectionTypeGroup[] = [
+  {
+    slug: "presidential",
+    label: "Presidential election",
+    categories: ["Presidential Election"],
+    supportsStateFilter: false,
+  },
+  {
+    slug: "governorship",
+    label: "Governorship election",
+    categories: ["Governorship Election"],
+    supportsStateFilter: true,
+  },
+  {
+    slug: "senatorial",
+    label: "Senatorial election",
+    categories: ["Senate Election"],
+    supportsStateFilter: true,
+  },
+  {
+    slug: "house-of-representatives",
+    label: "House of Representatives election",
+    categories: ["House of Representatives Election"],
+    supportsStateFilter: true,
+  },
+  {
+    slug: "house-of-assembly",
+    label: "House of Assembly election",
+    categories: ["State House of Assembly Election"],
+    supportsStateFilter: true,
+  },
+  {
+    slug: "chairmanship",
+    label: "Chairmanship",
+    categories: [
+      "Local Government Chairmanship Election",
+      "FCT Area Council Chairmanship Election",
+    ],
+    supportsStateFilter: true,
+  },
+  {
+    slug: "councillor",
+    label: "Councillor",
+    categories: ["Councillorship Election"],
+    supportsStateFilter: true,
+  },
+];
+
+export function findElectionTypeGroup(slug: string): ElectionTypeGroup | null {
+  return IREV_ELECTION_TYPE_GROUPS.find((g) => g.slug === slug) ?? null;
+}
+
+export function extractStatesFromElection(election: PublicPublishedElection): string[] {
+  const text = `${election.summary?.jurisdictionLabel ?? ""} ${election.name}`;
+  const found = new Set<string>();
+  const stateMatches = text.matchAll(/([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s+State/g);
+  for (const m of stateMatches) {
+    if (m[1]) found.add(m[1]);
+  }
+  if (/\bFCT\b/.test(text)) found.add("FCT");
+  return [...found];
+}

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicAggregateResult, PublicPublishedContest, PublicPublishedElection } from "@election/api-contracts";
 import { SiteHeader } from "@/components/site-header";
+import { ElectionTypePage } from "@/features/home/election-type-page";
 import { Landing } from "@/features/home/landing";
 import { ResultsWorkspace } from "@/features/results/results-workspace";
 import { SearchPage } from "@/features/search/search-page";
@@ -193,13 +194,27 @@ describe("public pages", () => {
     process.env.NEXT_PUBLIC_API_BASE_URL = "http://localhost:8787";
   });
 
-  it("renders the simple IReV-style Select Election landing page without duplicated dropdowns", async () => {
+  it("renders the IReV Select Election type landing page with Most Recent box and lower election types list", async () => {
     render(<Landing />);
-    expect(screen.getByRole("heading", { name: /^Select Election$/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^Select Election type$/i })).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /^Published elections$/i })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: /^Most Recent or ongoing elections$/i })).toBeTruthy();
     });
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("link", { name: /Presidential election/i }).getAttribute("href")).toBe(
+      "/elections/types/presidential",
+    );
+    expect(screen.getByRole("link", { name: /Governorship election/i }).getAttribute("href")).toBe(
+      "/elections/types/governorship",
+    );
+    expect(screen.getByRole("link", { name: /House of Assembly election/i }).getAttribute("href")).toBe(
+      "/elections/types/house-of-assembly",
+    );
+    expect(screen.getByRole("link", { name: /Chairmanship/i }).getAttribute("href")).toBe(
+      "/elections/types/chairmanship",
+    );
+    expect(screen.getByRole("link", { name: /Councillor/i }).getAttribute("href")).toBe(
+      "/elections/types/councillor",
+    );
   });
 
   it("renders no-results search state", async () => {
@@ -229,7 +244,18 @@ describe("public pages", () => {
     clicks.mockRestore();
   });
 
-  it("displays clean IReV election list, uploaded result pills, accurate categories, and zero synthetic warnings", async () => {
+  it("renders dedicated ElectionTypePage with state filter for governorship and without state filter for presidential", async () => {
+    const kanoGov: PublicPublishedElection = {
+      ...sampleElections[1]!,
+      id: "el-gov-kano",
+      name: "[SYNTHETIC TEST] 2026 Kano Governorship Election",
+      summary: {
+        ...sampleElections[1]!.summary!,
+        jurisdictionLabel: "Kano State",
+      },
+    };
+    const allItems = [...sampleElections, kanoGov];
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -238,10 +264,10 @@ describe("public pages", () => {
           return Response.json({
             success: true,
             data: {
-              total: sampleElections.length,
+              total: allItems.length,
               page: 1,
               pageSize: 50,
-              items: sampleElections,
+              items: allItems,
               updatedAt: "2026-12-12T20:18:06.538Z",
               cacheControl: "public, max-age=30",
             },
@@ -251,18 +277,23 @@ describe("public pages", () => {
       }),
     );
 
-    render(<Landing />);
+    const { unmount } = render(<ElectionTypePage slug="presidential" />);
     await waitFor(() => {
-      expect(screen.getByText("3 of 3")).toBeTruthy();
+      expect(screen.getByText(/2026 Presidential Election \(Multi-State\)/i)).toBeTruthy();
     });
-    expect(screen.queryByText(/Test Environment/i)).toBeNull();
-    expect(screen.queryByText(/Synthetic Test/i)).toBeNull();
-    expect(screen.getByText(/Uploaded results: 50/i)).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Councillorship Election \(1\)/i })).toBeTruthy();
+    // Presidential page has no state filter dropdown
+    expect(screen.queryByLabelText(/Filter by state/i)).toBeNull();
+    unmount();
 
-    fireEvent.click(screen.getByRole("tab", { name: /Councillorship Election \(1\)/i }));
-    expect(screen.getByText("1 of 3")).toBeTruthy();
-    expect(screen.getByText(/2026 Akko Ward Councillor \(Gombe\)/i)).toBeTruthy();
+    render(<ElectionTypePage slug="governorship" />);
+    await waitFor(() => {
+      expect(screen.getByText(/2026 Lagos Governorship Election/i)).toBeTruthy();
+      expect(screen.getByText(/2026 Kano Governorship Election/i)).toBeTruthy();
+    });
+    const stateSelect = screen.getByLabelText(/Filter by state/i);
+    fireEvent.change(stateSelect, { target: { value: "Lagos" } });
+    expect(screen.getByText(/2026 Lagos Governorship Election/i)).toBeTruthy();
+    expect(screen.queryByText(/2026 Kano Governorship Election/i)).toBeNull();
   });
 
   it("renders polling-unit result sheet with FCT Area Council label and EC8A viewer", async () => {
