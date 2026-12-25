@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ResultsWorkspace } from "@/features/results/results-workspace";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
+  cleanElectionTitle,
   describePublicFailure,
   encodePublicLocation,
   fetchElectionDetail,
@@ -18,9 +19,10 @@ export async function generateMetadata({
   const { electionId } = await params;
   try {
     const detail = await fetchElectionDetail(electionId);
+    const title = cleanElectionTitle(detail.election.name);
     return {
-      title: `${detail.election.name} · Published results`,
-      description: `Officially published results for ${detail.election.name}.`,
+      title: `${title} · Published results`,
+      description: `Officially published results for ${title}.`,
     };
   } catch (error) {
     rethrowNextRedirect(error);

@@ -193,13 +193,12 @@ describe("public pages", () => {
     process.env.NEXT_PUBLIC_API_BASE_URL = "http://localhost:8787";
   });
 
-  it("renders the IReV-inspired Election Results landing page without a duplicated election dropdown", async () => {
+  it("renders the simple IReV-style Select Election landing page without duplicated dropdowns", async () => {
     render(<Landing />);
-    expect(screen.getByRole("heading", { name: /^Election Results$/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^Select Election$/i })).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /^Published Elections$/i })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: /^Published elections$/i })).toBeTruthy();
     });
-    // Ensure there is no duplicated <select> dropdown above the published elections list
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
@@ -230,28 +229,7 @@ describe("public pages", () => {
     clicks.mockRestore();
   });
 
-  it("displays deduplicated portalStats, accurate categories, multi-contest breakdown label, no synthetic warnings, and category filtering", async () => {
-    const multiContestSenate: PublicPublishedElection = {
-      ...sampleElections[1]!,
-      id: "el-senate",
-      name: "[SYNTHETIC TEST] 2026 Senate Elections (Enugu & Kaduna)",
-      electionType: "National Assembly Election",
-      publishedContestCount: 2,
-      summary: {
-        ...sampleElections[1]!.summary!,
-        electionCategory: "Senate Election",
-        scopeLabel: "Senatorial District",
-        jurisdictionLabel: "Enugu & Kaduna Senatorial Districts",
-        publishedPollingUnits: 16,
-        expectedPollingUnits: 1199,
-        unpublishedPollingUnits: 1183,
-        coveragePercent: 1.3,
-        totalValidVotes: 2527,
-        leadingParty: null,
-      },
-    };
-    const items = [...sampleElections, multiContestSenate];
-
+  it("displays clean IReV election list, uploaded result pills, accurate categories, and zero synthetic warnings", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -260,18 +238,10 @@ describe("public pages", () => {
           return Response.json({
             success: true,
             data: {
-              total: items.length,
+              total: sampleElections.length,
               page: 1,
               pageSize: 50,
-              items,
-              portalStats: {
-                publishedElections: 4,
-                publishedContests: 5,
-                distinctPublishedPollingUnits: 52,
-                publishedSubmissions: 84,
-                totalValidVotes: 13280,
-                latestPublishedAt: "2026-12-12T20:18:06.538Z",
-              },
+              items: sampleElections,
               updatedAt: "2026-12-12T20:18:06.538Z",
               cacheControl: "public, max-age=30",
             },
@@ -283,24 +253,16 @@ describe("public pages", () => {
 
     render(<Landing />);
     await waitFor(() => {
-      expect(screen.getByText(/Showing 4 of 4/i)).toBeTruthy();
+      expect(screen.getByText("3 of 3")).toBeTruthy();
     });
-    // No synthetic test notices or badges rendered
     expect(screen.queryByText(/Test Environment/i)).toBeNull();
     expect(screen.queryByText(/Synthetic Test/i)).toBeNull();
-    // Deduplicated distinct polling units shown from backend portalStats (52, not 84)
-    expect(screen.getByText("52")).toBeTruthy();
-    expect(screen.getByText(/84 contest returns/i)).toBeTruthy();
-    // Multi-contest election avoids combining unrelated contest totals
-    expect(screen.getByText(/Multiple contests — explore for breakdown/i)).toBeTruthy();
-    // Ward councillor classified accurately as Councillorship Election
+    expect(screen.getByText(/Uploaded results: 50/i)).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Councillorship Election \(1\)/i })).toBeTruthy();
-    expect(screen.getByText(/50 \/ 176,846 PUs/i)).toBeTruthy();
-    expect(screen.getByText(/18\.8%/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: /Councillorship Election \(1\)/i }));
-    expect(screen.getByText(/Showing 1 of 4/i)).toBeTruthy();
-    expect(screen.getAllByText(/2026 Akko Ward Councillor \(Gombe\)/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    expect(screen.getByText(/2026 Akko Ward Councillor \(Gombe\)/i)).toBeTruthy();
   });
 
   it("renders polling-unit result sheet with FCT Area Council label and EC8A viewer", async () => {

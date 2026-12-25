@@ -4,16 +4,19 @@
   --font-sans: var(--font-public-sans), sans-serif;
   --font-serif: var(--font-source-serif), serif;
   --color-paper: #ffffff;
+  --color-canvas: #f3f4f6;
   --color-ink: #1c1917;
   --color-muted: #57534e;
-  --color-pine: #1f4b3a;
-  --color-pine-soft: #e8f0ec;
-  --color-line: #e7e5e4;
-  --color-surface: #fafaf9;
+  --color-pine: #0f5132;
+  --color-pine-dark: #0a3b24;
+  --color-pine-bright: #4caf50;
+  --color-pine-soft: #e9f5ee;
+  --color-line: #e5e7eb;
+  --color-surface: #f8f9fa;
 }
 
 body {
-  background: var(--color-paper);
+  background: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-sans);
 }

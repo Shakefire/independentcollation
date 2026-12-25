@@ -10,15 +10,17 @@ export function SiteHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link href="/" className="inline-flex min-h-10 min-w-0 items-center gap-2.5 sm:gap-3">
-            <SystemMark />
+      <header className="sticky top-0 z-40 bg-pine text-white shadow-sm">
+        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <Link href="/" className="inline-flex min-h-10 min-w-0 items-center gap-3">
+            <span className="inline-flex shrink-0 rounded bg-white p-0.5">
+              <SystemMark />
+            </span>
             <span className="min-w-0 leading-tight">
-              <span className="block truncate font-serif text-base tracking-tight text-ink uppercase sm:text-lg">
+              <span className="block truncate font-serif text-base font-semibold tracking-tight text-white uppercase sm:text-lg">
                 Independent Collation
               </span>
-              <span className="block truncate text-[11px] text-muted sm:text-xs">
+              <span className="block truncate text-[11px] text-white/80 sm:text-xs">
                 Public Election Results Portal
               </span>
             </span>
@@ -27,7 +29,7 @@ export function SiteHeader() {
           <button
             type="button"
             onClick={() => setDownloadOpen(true)}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center rounded bg-pine px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#183c2e] sm:px-4 sm:text-sm"
+            className="inline-flex min-h-9 shrink-0 items-center justify-center rounded border border-white/30 bg-white/10 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/20 sm:px-4 sm:text-sm"
           >
             Download App
           </button>
