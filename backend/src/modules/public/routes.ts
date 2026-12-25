@@ -29,9 +29,38 @@ import {
 
 export const publicRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-const PUBLIC_LIST_CACHE_TTL_MS = 5_000;
-const PUBLIC_STAMP_CACHE_TTL_MS = 5_000;
-const PUBLIC_RESULT_CACHE_TTL_MS = 30_000;
+const PUBLIC_LIST_CACHE_TTL_MS = 20_000;
+const PUBLIC_STAMP_CACHE_TTL_MS = 20_000;
+const PUBLIC_RESULT_CACHE_TTL_MS = 60_000;
+
+function isTransientD1Overload(err: unknown): boolean {
+  if (err instanceof AppError) return false;
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    msg.includes("d1") ||
+    msg.includes("overload") ||
+    msg.includes("busy") ||
+    msg.includes("locked") ||
+    msg.includes("timeout") ||
+    msg.includes("reset")
+  );
+}
+
+async function withReadRetry<T>(load: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await load();
+    } catch (err) {
+      if (attempt >= maxRetries || !isTransientD1Overload(err)) {
+        throw err;
+      }
+      attempt += 1;
+      const delayMs = 80 * attempt + Math.floor(Math.random() * 120);
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+}
 
 function withCacheHeaders(
   c: { header: (name: string, value: string) => void },
@@ -91,7 +120,7 @@ async function getCachedOrCoalesced<T>(
   const value = await coalesce(key, async () => {
     const again = readMemory<T>(key);
     if (again !== null) return again;
-    const fresh = await load();
+    const fresh = await withReadRetry(load);
     writeMemory(key, fresh, ttlMs);
     return fresh;
   });
@@ -201,12 +230,14 @@ publicRoutes.get("/elections/:electionId/contests/:contestId/results", async (c)
             cacheState = "hit";
             return again;
           }
-          const fresh = await getPublicAggregate(
-            c.env.DB,
-            params.electionId,
-            params.contestId,
-            query,
-            { edgeCache: true },
+          const fresh = await withReadRetry(() =>
+            getPublicAggregate(
+              c.env.DB,
+              params.electionId,
+              params.contestId,
+              query,
+              { edgeCache: true },
+            ),
           );
           writeMemory(key, fresh, PUBLIC_RESULT_CACHE_TTL_MS);
           return fresh;

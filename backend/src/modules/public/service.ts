@@ -9,6 +9,7 @@ import type {
   PublicSearchResult,
   PublicVoterStatistics,
 } from "@election/api-contracts";
+import { coalesce } from "../../shared/coalesce";
 import { AppError } from "../../shared/errors";
 import { KNOWN_REGIONS } from "../elections/coverage";
 import {
@@ -35,6 +36,34 @@ const REGION_LABELS: Record<string, string> = {
   "south-south": "South South",
   "south-west": "South West",
 };
+
+const productionLimitedGeoCache = new Map<string, { rows: Array<{ id: string; name: string; code: string | null; expectedPollingUnits: number }>; total: number }>();
+
+async function cachedLimitedGeo<T extends { rows: Array<{ id: string; name: string; code: string | null; expectedPollingUnits: number }>; total: number }>(
+  key: string,
+  edgeCache: boolean | undefined,
+  load: () => Promise<T>,
+): Promise<T> {
+  if (edgeCache) {
+    const hit = productionLimitedGeoCache.get(key);
+    if (hit) return hit as T;
+  }
+  return coalesce(`geo-limited:${key}`, async () => {
+    if (edgeCache) {
+      const again = productionLimitedGeoCache.get(key);
+      if (again) return again as T;
+    }
+    const fresh = await load();
+    if (edgeCache) {
+      if (productionLimitedGeoCache.size > 300) {
+        const oldest = productionLimitedGeoCache.keys().next().value;
+        if (oldest) productionLimitedGeoCache.delete(oldest);
+      }
+      productionLimitedGeoCache.set(key, fresh);
+    }
+    return fresh;
+  });
+}
 
 type LocationQuery = {
   level: PublicGeoLevel;
@@ -548,64 +577,79 @@ async function listChildren(
   }
 
   if (location.level === "national") {
-    const [geoRows, published] = await Promise.all([
-      database
-        .prepare(
-          `SELECT s.region_id AS id, COUNT(pu.id) AS expectedPollingUnits
-           FROM geo_polling_units pu
-           JOIN geo_wards w ON w.id = pu.ward_id
-           JOIN geo_lgas l ON l.id = w.lga_id
-           JOIN geo_states s ON s.id = l.state_id
-           WHERE 1 = 1${coverage?.sql ?? ""}
-           GROUP BY s.region_id
-           ORDER BY s.region_id`,
-        )
-        .bind(...(coverage?.binds ?? []))
-        .all<{ id: string; expectedPollingUnits: number }>(),
+    const covKey = `nat:${coverage?.sql ?? ""}:${(coverage?.binds ?? []).join(",")}`;
+    const [geoDir, published] = await Promise.all([
+      cachedLimitedGeo(covKey, options?.edgeCache, async () => {
+        const geoRows = await database
+          .prepare(
+            `SELECT s.region_id AS id, COUNT(pu.id) AS expectedPollingUnits
+             FROM geo_polling_units pu
+             JOIN geo_wards w ON w.id = pu.ward_id
+             JOIN geo_lgas l ON l.id = w.lga_id
+             JOIN geo_states s ON s.id = l.state_id
+             WHERE 1 = 1${coverage?.sql ?? ""}
+             GROUP BY s.region_id
+             ORDER BY s.region_id`,
+          )
+          .bind(...(coverage?.binds ?? []))
+          .all<{ id: string; expectedPollingUnits: number }>();
+        const rows = (geoRows.results ?? [])
+          .filter((row) => (KNOWN_REGIONS as readonly string[]).includes(row.id))
+          .map((row) => ({
+            id: row.id,
+            name: REGION_LABELS[row.id] ?? row.id,
+            code: null as string | null,
+            expectedPollingUnits: Number(row.expectedPollingUnits),
+          }));
+        return { rows, total: rows.reduce((sum, c) => sum + c.expectedPollingUnits, 0) };
+      }),
       publishedCountsByGroup(database, electionId, contestId, "s.region_id"),
     ]);
-    const children = (geoRows.results ?? [])
-      .filter((row) => (KNOWN_REGIONS as readonly string[]).includes(row.id))
-      .map((row) => ({
-        level: "region" as const,
-        id: row.id,
-        name: REGION_LABELS[row.id] ?? row.id,
-        code: null,
-        publishedPollingUnits: published.get(row.id) ?? 0,
-        expectedPollingUnits: Number(row.expectedPollingUnits),
-      }));
+    const children = geoDir.rows.map((row) => ({
+      level: "region" as const,
+      id: row.id,
+      name: row.name,
+      code: null,
+      publishedPollingUnits: published.get(row.id) ?? 0,
+      expectedPollingUnits: row.expectedPollingUnits,
+    }));
     return {
       children,
-      expectedFromChildren: children.reduce((sum, c) => sum + (c.expectedPollingUnits ?? 0), 0),
+      expectedFromChildren: geoDir.total,
     };
   }
 
   if (location.level === "region" && location.regionId) {
     const [geoDir, published] = await Promise.all([
       limited
-        ? database
-            .prepare(
-              `SELECT s.id AS id, s.name AS name, s.code AS code,
-                      COUNT(pu.id) AS expectedPollingUnits
-               FROM geo_states s
-               JOIN geo_lgas l ON l.state_id = s.id
-               JOIN geo_wards w ON w.lga_id = l.id
-               JOIN geo_polling_units pu ON pu.ward_id = w.id
-               WHERE s.region_id = ?${coverage?.sql ?? ""}
-               GROUP BY s.id
-               ORDER BY s.name COLLATE NOCASE`,
-            )
-            .bind(location.regionId, ...(coverage?.binds ?? []))
-            .all<{ id: string; name: string; code: string; expectedPollingUnits: number }>()
-            .then((r) => {
-              const rows = (r.results ?? []).map((row) => ({
-                id: row.id,
-                name: row.name,
-                code: row.code,
-                expectedPollingUnits: Number(row.expectedPollingUnits),
-              }));
-              return { rows, total: rows.reduce((s, row) => s + row.expectedPollingUnits, 0) };
-            })
+        ? cachedLimitedGeo(
+            `reg:${location.regionId}:${coverage?.sql ?? ""}:${(coverage?.binds ?? []).join(",")}`,
+            options?.edgeCache,
+            () =>
+              database
+                .prepare(
+                  `SELECT s.id AS id, s.name AS name, s.code AS code,
+                          COUNT(pu.id) AS expectedPollingUnits
+                   FROM geo_states s
+                   JOIN geo_lgas l ON l.state_id = s.id
+                   JOIN geo_wards w ON w.lga_id = l.id
+                   JOIN geo_polling_units pu ON pu.ward_id = w.id
+                   WHERE s.region_id = ?${coverage?.sql ?? ""}
+                   GROUP BY s.id
+                   ORDER BY s.name COLLATE NOCASE`,
+                )
+                .bind(location.regionId, ...(coverage?.binds ?? []))
+                .all<{ id: string; name: string; code: string; expectedPollingUnits: number }>()
+                .then((r) => {
+                  const rows = (r.results ?? []).map((row) => ({
+                    id: row.id,
+                    name: row.name,
+                    code: row.code,
+                    expectedPollingUnits: Number(row.expectedPollingUnits),
+                  }));
+                  return { rows, total: rows.reduce((s, row) => s + row.expectedPollingUnits, 0) };
+                }),
+          )
         : loadStateDirectory(database, location.regionId, options),
       publishedCountsByGroup(database, electionId, contestId, "s.id", {
         sql: "s.region_id = ?",
@@ -628,29 +672,34 @@ async function listChildren(
   if (location.level === "state" && location.stateId) {
     const [geoDir, published] = await Promise.all([
       limited
-        ? database
-            .prepare(
-              `SELECT l.id AS id, l.name AS name, l.code AS code,
-                      COUNT(pu.id) AS expectedPollingUnits
-               FROM geo_lgas l
-               JOIN geo_wards w ON w.lga_id = l.id
-               JOIN geo_polling_units pu ON pu.ward_id = w.id
-               JOIN geo_states s ON s.id = l.state_id
-               WHERE l.state_id = ?${coverage?.sql ?? ""}
-               GROUP BY l.id
-               ORDER BY l.name COLLATE NOCASE`,
-            )
-            .bind(location.stateId, ...(coverage?.binds ?? []))
-            .all<{ id: string; name: string; code: string; expectedPollingUnits: number }>()
-            .then((r) => {
-              const rows = (r.results ?? []).map((row) => ({
-                id: row.id,
-                name: row.name,
-                code: row.code,
-                expectedPollingUnits: Number(row.expectedPollingUnits),
-              }));
-              return { rows, total: rows.reduce((s, row) => s + row.expectedPollingUnits, 0) };
-            })
+        ? cachedLimitedGeo(
+            `st:${location.stateId}:${coverage?.sql ?? ""}:${(coverage?.binds ?? []).join(",")}`,
+            options?.edgeCache,
+            () =>
+              database
+                .prepare(
+                  `SELECT l.id AS id, l.name AS name, l.code AS code,
+                          COUNT(pu.id) AS expectedPollingUnits
+                   FROM geo_lgas l
+                   JOIN geo_wards w ON w.lga_id = l.id
+                   JOIN geo_polling_units pu ON pu.ward_id = w.id
+                   JOIN geo_states s ON s.id = l.state_id
+                   WHERE l.state_id = ?${coverage?.sql ?? ""}
+                   GROUP BY l.id
+                   ORDER BY l.name COLLATE NOCASE`,
+                )
+                .bind(location.stateId, ...(coverage?.binds ?? []))
+                .all<{ id: string; name: string; code: string; expectedPollingUnits: number }>()
+                .then((r) => {
+                  const rows = (r.results ?? []).map((row) => ({
+                    id: row.id,
+                    name: row.name,
+                    code: row.code,
+                    expectedPollingUnits: Number(row.expectedPollingUnits),
+                  }));
+                  return { rows, total: rows.reduce((s, row) => s + row.expectedPollingUnits, 0) };
+                }),
+          )
         : loadLgaDirectory(database, location.stateId, options),
       publishedCountsByGroup(database, electionId, contestId, "l.id", {
         sql: "l.state_id = ?",
