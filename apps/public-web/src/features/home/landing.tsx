@@ -5,14 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   publicElectionCategories,
+  type PublicPortalStats,
   type PublicPublishedElection,
 } from "@election/api-contracts";
-import {
-  AlertCircleIcon,
-  ArrowRightIcon,
-  RefreshCwIcon,
-  SearchIcon,
-} from "@/components/icons/lucide-public";
+import { ArrowRightIcon, RefreshCwIcon, SearchIcon } from "@/components/icons/lucide-public";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingBlock } from "@/components/ui/loading-block";
 import {
@@ -23,17 +19,19 @@ import {
   electionScopeBadge,
   fetchPublishedElections,
   formatCoveragePercent,
-  formatDate,
   formatDateTime,
   formatNumber,
-  isElectionSynthetic,
 } from "@/lib/public-api";
+
+const INITIAL_ACTIVITY_COUNT = 5;
 
 export function Landing() {
   const router = useRouter();
   const [elections, setElections] = useState<PublicPublishedElection[]>([]);
+  const [portalStats, setPortalStats] = useState<PublicPortalStats | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [query, setQuery] = useState("");
+  const [showAllActivity, setShowAllActivity] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,6 +41,7 @@ export function Landing() {
     try {
       const list = await fetchPublishedElections();
       setElections(list.items);
+      setPortalStats(list.portalStats ?? null);
     } catch (err) {
       setError(describePublicFailure(err).description);
     } finally {
@@ -86,7 +85,6 @@ export function Landing() {
         item.summary?.jurisdictionLabel ?? "",
         item.summary?.primaryContestName ?? "",
         item.summary?.primaryConstituency ?? "",
-        item.electionDate,
       ]
         .join(" ")
         .toLowerCase();
@@ -94,39 +92,39 @@ export function Landing() {
     });
   }, [elections, selectedCategory, query]);
 
-  const portalTotals = useMemo(() => {
-    let totalContests = 0;
-    let totalPublishedPus = 0;
+  const resolvedStats = useMemo<PublicPortalStats>(() => {
+    if (portalStats) return portalStats;
+    let publishedContests = 0;
+    let publishedSubmissions = 0;
     let totalValidVotes = 0;
     let latestPublishedAt: string | null = null;
-    let syntheticCount = 0;
-
     for (const el of elections) {
-      totalContests += el.publishedContestCount;
+      publishedContests += el.publishedContestCount;
       if (el.summary) {
-        totalPublishedPus += el.summary.publishedPollingUnits;
+        publishedSubmissions += el.summary.publishedPollingUnits;
         totalValidVotes += el.summary.totalValidVotes;
       }
-      if (isElectionSynthetic(el)) syntheticCount += 1;
       if (!latestPublishedAt || el.latestPublishedAt > latestPublishedAt) {
         latestPublishedAt = el.latestPublishedAt;
       }
     }
     return {
-      totalElections: elections.length,
-      totalContests,
-      totalPublishedPus,
+      publishedElections: elections.length,
+      publishedContests,
+      distinctPublishedPollingUnits: publishedSubmissions,
+      publishedSubmissions,
       totalValidVotes,
       latestPublishedAt,
-      syntheticCount,
     };
+  }, [portalStats, elections]);
+
+  const sortedActivity = useMemo(() => {
+    return [...elections].sort((a, b) => b.latestPublishedAt.localeCompare(a.latestPublishedAt));
   }, [elections]);
 
-  const recentActivity = useMemo(() => {
-    return [...elections]
-      .sort((a, b) => b.latestPublishedAt.localeCompare(a.latestPublishedAt))
-      .slice(0, 5);
-  }, [elections]);
+  const visibleActivity = showAllActivity
+    ? sortedActivity
+    : sortedActivity.slice(0, INITIAL_ACTIVITY_COUNT);
 
   function onSearchSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -135,104 +133,84 @@ export function Landing() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      {/* Institutional Page Header */}
-      <section className="border-b border-line pb-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl">
-            <p className="text-xs font-semibold uppercase tracking-wider text-pine">
-              Public Results Portal
-            </p>
-            <h1 className="mt-1 font-serif text-3xl tracking-tight text-ink sm:text-4xl">
-              Election Results
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-muted sm:text-base">
-              Inspect officially published election returns, polling-unit reporting coverage,
-              constituency breakdowns, and verified EC8A result sheets. Select an election below to
-              explore results by jurisdiction.
-            </p>
-          </div>
+    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+      {/* Main Page Introduction */}
+      <section className="max-w-3xl">
+        <h1 className="font-serif text-3xl tracking-tight text-ink sm:text-4xl">
+          Election Results
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-muted sm:text-base">
+          Explore published election returns, polling-unit coverage, constituency breakdowns and
+          original result sheets.
+        </p>
+      </section>
 
-          <form onSubmit={onSearchSubmit} className="w-full lg:max-w-md">
-            <label className="relative block">
+      {/* Single Prominent Search Section */}
+      <section className="mt-5" aria-label="Search published election results">
+        <form onSubmit={onSearchSubmit} className="max-w-2xl">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <label className="relative block flex-1">
               <span className="sr-only">
-                Search elections, constituencies, states, LGAs, wards, or polling units
+                Search election, state, constituency, LGA, ward or polling unit
               </span>
               <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
               <input
+                type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search election, state, LGA, ward, or PU code..."
-                className="min-h-11 w-full rounded border border-line bg-white pl-10 pr-24 text-sm text-ink outline-none focus:border-pine"
+                placeholder="Search election, state, constituency, LGA, ward or polling unit..."
+                className="min-h-11 w-full rounded border border-line bg-white pl-10 pr-3 text-sm text-ink outline-none focus:border-pine"
               />
-              <button
-                type="submit"
-                className="absolute right-1.5 top-1/2 inline-flex min-h-8 -translate-y-1/2 items-center rounded bg-pine px-3 text-xs font-semibold text-white hover:bg-[#183c2e]"
-              >
-                Lookup
-              </button>
             </label>
-          </form>
-        </div>
-
-        {/* Unmistakable Synthetic Test Data Notice when test datasets are published */}
-        {!loading && portalTotals.syntheticCount > 0 ? (
-          <div
-            role="note"
-            className="mt-5 flex items-start gap-3 rounded border border-amber-300 bg-amber-50/70 px-4 py-3 text-sm text-amber-950"
-          >
-            <AlertCircleIcon size={18} className="mt-0.5 text-amber-700" />
-            <div className="min-w-0">
-              <span className="font-semibold">Test Environment Data Notice:</span>{" "}
-              {portalTotals.syntheticCount} of {portalTotals.totalElections} published election
-              {portalTotals.totalElections === 1 ? "" : "s"} currently listed{" "}
-              {portalTotals.syntheticCount === 1 ? "is" : "are"} clearly marked{" "}
-              <span className="font-semibold">Synthetic Test</span> data for end-to-end verification
-              and must not be mistaken for genuine official INEC returns.
-            </div>
+            <button
+              type="submit"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded bg-pine px-5 text-sm font-semibold text-white transition-colors hover:bg-[#183c2e]"
+            >
+              Search
+            </button>
           </div>
-        ) : null}
+        </form>
       </section>
 
-      {/* Live Published Summary Bar */}
+      {/* Compact 4-Metric Summary Statistics */}
       {!loading && !error && elections.length > 0 ? (
-        <section
-          aria-label="Published results summary"
-          className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4"
-        >
-          <div className="rounded border border-line bg-surface px-4 py-3">
-            <p className="text-xs font-medium text-muted">Published elections</p>
-            <p className="mt-1 text-2xl font-semibold text-ink">
-              {formatNumber(portalTotals.totalElections)}
+        <section aria-label="Published results summary" className="mt-6">
+          <dl className="grid grid-cols-2 divide-y divide-line overflow-hidden rounded border border-line bg-surface sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            <div className="px-4 py-3.5 odd:border-r odd:border-line sm:odd:border-r-0">
+              <dt className="text-xs font-medium text-muted">Published Elections</dt>
+              <dd className="mt-1 text-xl font-semibold text-ink sm:text-2xl">
+                {formatNumber(resolvedStats.publishedElections)}
+              </dd>
+            </div>
+            <div className="px-4 py-3.5">
+              <dt className="text-xs font-medium text-muted">Published Contests</dt>
+              <dd className="mt-1 text-xl font-semibold text-ink sm:text-2xl">
+                {formatNumber(resolvedStats.publishedContests)}
+              </dd>
+            </div>
+            <div className="px-4 py-3.5 odd:border-r odd:border-line sm:odd:border-r-0">
+              <dt className="text-xs font-medium text-muted">Published Polling Units</dt>
+              <dd className="mt-1 text-xl font-semibold text-ink sm:text-2xl">
+                {formatNumber(resolvedStats.distinctPublishedPollingUnits)}
+              </dd>
+              {resolvedStats.publishedSubmissions > resolvedStats.distinctPublishedPollingUnits ? (
+                <p className="mt-0.5 text-[11px] text-muted">
+                  {formatNumber(resolvedStats.publishedSubmissions)} contest returns
+                </p>
+              ) : null}
+            </div>
+            <div className="px-4 py-3.5">
+              <dt className="text-xs font-medium text-muted">Published Valid Votes</dt>
+              <dd className="mt-1 text-xl font-semibold text-ink sm:text-2xl">
+                {formatNumber(resolvedStats.totalValidVotes)}
+              </dd>
+            </div>
+          </dl>
+          {resolvedStats.latestPublishedAt ? (
+            <p className="mt-2 text-xs text-muted">
+              Latest publication: {formatDateTime(resolvedStats.latestPublishedAt)}
             </p>
-            <p className="mt-0.5 text-xs text-muted">
-              {formatNumber(portalTotals.totalContests)} published contest
-              {portalTotals.totalContests === 1 ? "" : "s"}
-            </p>
-          </div>
-          <div className="rounded border border-line bg-surface px-4 py-3">
-            <p className="text-xs font-medium text-muted">Published polling units</p>
-            <p className="mt-1 text-2xl font-semibold text-ink">
-              {formatNumber(portalTotals.totalPublishedPus)}
-            </p>
-            <p className="mt-0.5 text-xs text-muted">Across all active publications</p>
-          </div>
-          <div className="rounded border border-line bg-surface px-4 py-3">
-            <p className="text-xs font-medium text-muted">Published valid votes</p>
-            <p className="mt-1 text-2xl font-semibold text-ink">
-              {formatNumber(portalTotals.totalValidVotes)}
-            </p>
-            <p className="mt-0.5 text-xs text-muted">Reconciled from published units</p>
-          </div>
-          <div className="rounded border border-line bg-surface px-4 py-3">
-            <p className="text-xs font-medium text-muted">Latest publication</p>
-            <p className="mt-1 text-sm font-semibold text-ink">
-              {portalTotals.latestPublishedAt
-                ? formatDateTime(portalTotals.latestPublishedAt)
-                : "—"}
-            </p>
-            <p className="mt-0.5 text-xs text-muted">Actual server timestamp</p>
-          </div>
+          ) : null}
         </section>
       ) : null}
 
@@ -256,65 +234,66 @@ export function Landing() {
         </div>
       ) : null}
 
-      {/* Unified Category Filter + Election Results Explorer */}
+      {/* Main Content: Published Elections */}
       {!loading && !error ? (
-        <section className="mt-8" aria-labelledby="published-elections-heading">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <section className="mt-9" aria-labelledby="published-elections-heading">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
             <div>
               <h2 id="published-elections-heading" className="font-serif text-2xl text-ink">
                 Published Elections
               </h2>
               <p className="mt-1 text-sm text-muted">
-                Choose a category or select any election to open its geographical results breakdown
-                and polling-unit sheets.
+                Select an election to explore its results and geographical breakdown.
               </p>
             </div>
             {elections.length > 0 ? (
-              <p className="text-sm text-muted">
-                Showing {filteredElections.length} of {elections.length} published election
-                {elections.length === 1 ? "" : "s"}
+              <p className="text-xs font-medium text-muted">
+                Showing {filteredElections.length} of {elections.length}
               </p>
             ) : null}
           </div>
 
+          {/* Category Filters — Horizontally Scrollable on Mobile, Wrapped on Desktop */}
           {categoriesPresent.length > 1 ? (
-            <div
-              className="mt-4 flex flex-wrap gap-2"
-              role="tablist"
-              aria-label="Filter published elections by category"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedCategory === "all"}
-                onClick={() => setSelectedCategory("all")}
-                className={`min-h-9 rounded border px-3 text-xs font-semibold transition-colors ${
-                  selectedCategory === "all"
-                    ? "border-pine bg-pine text-white"
-                    : "border-line bg-white text-ink hover:bg-surface"
-                }`}
+            <div className="mt-4 -mx-4 px-4 sm:mx-0 sm:px-0">
+              <div
+                className="flex flex-nowrap gap-2 overflow-x-auto pb-2 sm:flex-wrap sm:overflow-visible sm:pb-0"
+                role="tablist"
+                aria-label="Filter published elections by category"
               >
-                All ({elections.length})
-              </button>
-              {categoriesPresent.map(({ label, count }) => {
-                const active = selectedCategory === label;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setSelectedCategory(label)}
-                    className={`min-h-9 rounded border px-3 text-xs font-semibold transition-colors ${
-                      active
-                        ? "border-pine bg-pine text-white"
-                        : "border-line bg-white text-ink hover:bg-surface"
-                    }`}
-                  >
-                    {label} ({count})
-                  </button>
-                );
-              })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedCategory === "all"}
+                  onClick={() => setSelectedCategory("all")}
+                  className={`min-h-9 shrink-0 whitespace-nowrap rounded border px-3 text-xs font-semibold transition-colors ${
+                    selectedCategory === "all"
+                      ? "border-pine bg-pine text-white"
+                      : "border-line bg-white text-ink hover:bg-surface"
+                  }`}
+                >
+                  All ({elections.length})
+                </button>
+                {categoriesPresent.map(({ label, count }) => {
+                  const active = selectedCategory === label;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSelectedCategory(label)}
+                      className={`min-h-9 shrink-0 whitespace-nowrap rounded border px-3 text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-pine bg-pine text-white"
+                          : "border-line bg-white text-ink hover:bg-surface"
+                      }`}
+                    >
+                      {label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
 
@@ -324,14 +303,11 @@ export function Landing() {
               description="When election results are officially released for publication, they will appear on this page."
             />
           ) : filteredElections.length === 0 ? (
-            <div className="mt-6 rounded border border-line bg-surface p-6 text-center">
+            <div className="mt-5 rounded border border-line bg-surface p-6 text-center">
               <p className="font-semibold text-ink">No elections match your current filter.</p>
               <p className="mt-1 text-sm text-muted">
-                Clear the search box or switch category, or use{" "}
-                <Link href={`/search?q=${encodeURIComponent(query.trim())}`} className="font-semibold text-pine underline">
-                  Polling Unit Lookup
-                </Link>{" "}
-                to search inside states, LGAs, wards, and polling units.
+                Press Search to look up states, constituencies, LGAs, wards, or polling units
+                across all published elections.
               </p>
               <button
                 type="button"
@@ -345,10 +321,10 @@ export function Landing() {
               </button>
             </div>
           ) : (
-            <div className="mt-5 overflow-hidden rounded border border-line bg-white">
-              {/* Desktop Header Row */}
-              <div className="hidden border-b border-line bg-surface px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.25fr)_minmax(0,1fr)_auto] lg:gap-4">
-                <span>Election &amp; Jurisdiction</span>
+            <div className="mt-4 overflow-hidden rounded border border-line bg-white">
+              {/* Desktop Column Headers */}
+              <div className="hidden border-b border-line bg-surface px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_auto] lg:gap-4">
+                <span>Election and Jurisdiction</span>
                 <span>Polling-Unit Coverage</span>
                 <span>Published Votes</span>
                 <span className="text-right">Action</span>
@@ -358,69 +334,48 @@ export function Landing() {
                 {filteredElections.map((election) => {
                   const category = electionDisplayCategory(election);
                   const scope = electionScopeBadge(election);
-                  const synthetic = isElectionSynthetic(election);
                   const summary = election.summary;
                   const href = electionEntryHref(election);
+                  const isMultiContest = election.publishedContestCount > 1;
                   const publishedPus = summary?.publishedPollingUnits ?? 0;
                   const expectedPus = summary?.expectedPollingUnits ?? 0;
                   const outstandingPus = summary?.unpublishedPollingUnits ?? 0;
                   const coveragePct = summary?.coveragePercent ?? 0;
                   const barWidth =
                     expectedPus > 0
-                      ? Math.min(100, Math.max(publishedPus > 0 ? 2 : 0, (publishedPus / expectedPus) * 100))
+                      ? Math.min(
+                          100,
+                          Math.max(publishedPus > 0 ? 2 : 0, (publishedPus / expectedPus) * 100),
+                        )
                       : 0;
 
                   return (
                     <li
                       key={election.id}
-                      className="px-4 py-4 transition-colors hover:bg-surface/60"
+                      className="px-4 py-3.5 transition-colors hover:bg-surface/60"
                     >
-                      <div className="grid gap-4 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.25fr)_minmax(0,1fr)_auto] lg:items-center">
-                        {/* Column 1: Classification, Title, Jurisdiction & Timestamps */}
+                      <div className="grid gap-3 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_auto] lg:items-center lg:gap-4">
+                        {/* Column 1: Election and Jurisdiction */}
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center rounded bg-pine-soft px-2 py-0.5 text-xs font-semibold text-pine">
-                              {category}
-                            </span>
-                            <span className="inline-flex items-center rounded border border-line bg-surface px-2 py-0.5 text-xs font-medium text-muted">
-                              {scope}
-                            </span>
-                            {synthetic ? (
-                              <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                                Synthetic Test
-                              </span>
-                            ) : null}
-                            {summary?.hasPublicEvidence ? (
-                              <span className="inline-flex items-center rounded border border-line px-2 py-0.5 text-xs text-muted">
-                                EC8A Public
-                              </span>
-                            ) : null}
-                          </div>
-
                           <Link
                             href={href}
-                            className="mt-2 block text-base font-semibold text-ink hover:text-pine hover:underline"
+                            className="block text-[15px] font-semibold leading-snug text-ink hover:text-pine hover:underline"
                           >
                             {cleanElectionTitle(election.name)}
                           </Link>
-
                           <p className="mt-1 text-xs text-muted">
-                            {summary?.jurisdictionLabel ? (
-                              <>
-                                <span className="font-medium text-ink">
-                                  {summary.jurisdictionLabel}
-                                </span>
-                                {" · "}
-                              </>
-                            ) : null}
-                            {election.publishedContestCount} published contest
-                            {election.publishedContestCount === 1 ? "" : "s"}
+                            <span className="font-medium text-pine">{category}</span>
                             {" · "}
-                            Election date: {formatDate(election.electionDate)}
+                            <span>{scope}</span>
+                            {isMultiContest
+                              ? ` · ${election.publishedContestCount} contests`
+                              : ""}
                           </p>
-                          <p className="mt-0.5 text-xs text-muted">
-                            Published {formatDateTime(election.latestPublishedAt)}
-                          </p>
+                          {summary?.jurisdictionLabel ? (
+                            <p className="mt-0.5 truncate text-xs text-muted">
+                              {summary.jurisdictionLabel}
+                            </p>
+                          ) : null}
                         </div>
 
                         {/* Column 2: Polling-Unit Coverage */}
@@ -428,15 +383,15 @@ export function Landing() {
                           {summary ? (
                             <>
                               <div className="flex items-baseline justify-between gap-2 text-xs">
-                                <span className="font-semibold text-ink">
+                                <span className="font-mono font-semibold text-ink">
                                   {formatNumber(publishedPus)} / {formatNumber(expectedPus)} PUs
                                 </span>
-                                <span className="font-semibold text-pine">
+                                <span className="font-mono font-semibold text-pine">
                                   {formatCoveragePercent(coveragePct, publishedPus)}
                                 </span>
                               </div>
                               <div
-                                className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-line"
+                                className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-line"
                                 role="progressbar"
                                 aria-valuenow={coveragePct}
                                 aria-valuemin={0}
@@ -449,25 +404,30 @@ export function Landing() {
                                 />
                               </div>
                               <p className="mt-1 text-xs text-muted">
-                                {formatNumber(outstandingPus)} outstanding polling unit
-                                {outstandingPus === 1 ? "" : "s"}
+                                {formatNumber(outstandingPus)} outstanding
                               </p>
                             </>
                           ) : (
-                            <p className="text-xs text-muted">Open to inspect coverage</p>
+                            <p className="text-xs text-muted">—</p>
                           )}
                         </div>
 
-                        {/* Column 3: Votes & Leading Party */}
+                        {/* Column 3: Published Votes */}
                         <div className="min-w-0">
-                          {summary ? (
+                          {isMultiContest ? (
+                            <p className="text-xs leading-5 text-muted">
+                              Multiple contests — explore for breakdown
+                            </p>
+                          ) : summary ? (
                             <>
-                              <p className="text-sm font-semibold text-ink">
+                              <p className="font-mono text-sm font-semibold text-ink">
                                 {formatNumber(summary.totalValidVotes)}{" "}
-                                <span className="text-xs font-normal text-muted">valid votes</span>
+                                <span className="font-sans text-xs font-normal text-muted">
+                                  valid votes
+                                </span>
                               </p>
                               {summary.leadingParty ? (
-                                <p className="mt-1 text-xs text-muted">
+                                <p className="mt-0.5 text-xs text-muted">
                                   Leading:{" "}
                                   <span className="font-semibold text-ink">
                                     {summary.leadingParty.partyAcronym}
@@ -475,28 +435,20 @@ export function Landing() {
                                   ({formatNumber(summary.leadingParty.votes)} ·{" "}
                                   {summary.leadingParty.percentage}%)
                                 </p>
-                              ) : election.publishedContestCount > 1 ? (
-                                <p className="mt-1 text-xs text-muted">
-                                  Multiple contests — open to view per-constituency totals
-                                </p>
-                              ) : (
-                                <p className="mt-1 text-xs text-muted">
-                                  {formatNumber(summary.totalVotesCast)} total votes cast
-                                </p>
-                              )}
+                              ) : null}
                             </>
                           ) : (
                             <p className="text-xs text-muted">—</p>
                           )}
                         </div>
 
-                        {/* Column 4: Direct Results Action */}
+                        {/* Column 4: Action */}
                         <div className="flex lg:justify-end">
                           <Link
                             href={href}
-                            className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded border border-pine bg-white px-3.5 text-sm font-semibold text-pine transition-colors hover:bg-pine hover:text-white lg:w-auto"
+                            className="inline-flex min-h-9 w-full items-center justify-center gap-1 rounded border border-line bg-white px-3 text-xs font-semibold text-pine transition-colors hover:border-pine hover:bg-pine hover:text-white lg:w-auto"
                           >
-                            Explore results <ArrowRightIcon size={15} />
+                            Explore results <ArrowRightIcon size={14} />
                           </Link>
                         </div>
                       </div>
@@ -509,37 +461,53 @@ export function Landing() {
         </section>
       ) : null}
 
-      {/* Recently Published Activity */}
-      {!loading && !error && recentActivity.length > 0 ? (
-        <section className="mt-10 border-t border-line pt-8" aria-labelledby="recent-activity-heading">
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-            <h2 id="recent-activity-heading" className="font-serif text-xl text-ink">
+      {/* Secondary Section: Recently Published Activity */}
+      {!loading && !error && sortedActivity.length > 0 ? (
+        <section
+          className="mt-10 border-t border-line pt-7"
+          aria-labelledby="recent-activity-heading"
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="recent-activity-heading" className="text-sm font-semibold uppercase tracking-wide text-muted">
               Recently Published Activity
             </h2>
-            <Link href="/search" className="text-sm font-semibold text-pine hover:underline">
-              Search polling units and locations →
-            </Link>
+            {sortedActivity.length > INITIAL_ACTIVITY_COUNT ? (
+              <button
+                type="button"
+                onClick={() => setShowAllActivity((prev) => !prev)}
+                className="text-xs font-semibold text-pine hover:underline"
+              >
+                {showAllActivity
+                  ? "Show fewer"
+                  : `Show all ${sortedActivity.length}`}
+              </button>
+            ) : null}
           </div>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {recentActivity.map((item) => (
-              <li key={item.id} className="rounded border border-line bg-surface p-3.5">
-                <p className="text-xs font-medium text-muted">
-                  Published {formatDateTime(item.latestPublishedAt)}
-                </p>
-                <Link
-                  href={electionEntryHref(item)}
-                  className="mt-1 block text-sm font-semibold text-ink hover:text-pine hover:underline"
-                >
-                  {cleanElectionTitle(item.name)}
-                </Link>
-                <p className="mt-1 text-xs text-muted">
-                  {electionDisplayCategory(item)}
-                  {item.summary
-                    ? ` · ${formatNumber(item.summary.publishedPollingUnits)} published PU${
-                        item.summary.publishedPollingUnits === 1 ? "" : "s"
-                      }`
-                    : ""}
-                </p>
+
+          <ul className="mt-3 divide-y divide-line border-y border-line bg-white">
+            {visibleActivity.map((item) => (
+              <li
+                key={item.id}
+                className="flex flex-col gap-1 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              >
+                <div className="min-w-0">
+                  <Link
+                    href={electionEntryHref(item)}
+                    className="font-medium text-ink hover:text-pine hover:underline"
+                  >
+                    {cleanElectionTitle(item.name)}
+                  </Link>
+                  <span className="ml-2 text-muted">{electionDisplayCategory(item)}</span>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-muted">
+                  {item.summary ? (
+                    <span className="font-mono text-ink">
+                      {formatNumber(item.summary.publishedPollingUnits)} PU
+                      {item.summary.publishedPollingUnits === 1 ? "" : "s"}
+                    </span>
+                  ) : null}
+                  <span>{formatDateTime(item.latestPublishedAt)}</span>
+                </div>
               </li>
             ))}
           </ul>

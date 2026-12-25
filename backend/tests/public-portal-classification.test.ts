@@ -184,6 +184,13 @@ describe("public portal classification, summaries, and search", () => {
     expect(listRes.status).toBe(200);
     const listJson = (await listRes.json()) as {
       data: {
+        portalStats: {
+          publishedElections: number;
+          publishedContests: number;
+          distinctPublishedPollingUnits: number;
+          publishedSubmissions: number;
+          totalValidVotes: number;
+        };
         items: Array<{
           id: string;
           summary: {
@@ -200,6 +207,8 @@ describe("public portal classification, summaries, and search", () => {
         }>;
       };
     };
+    expect(listJson.data.portalStats.publishedElections).toBeGreaterThanOrEqual(1);
+    expect(listJson.data.portalStats.distinctPublishedPollingUnits).toBeGreaterThanOrEqual(1);
     const item = listJson.data.items.find((e) => e.id === elData.id);
     expect(item).toBeTruthy();
     expect(item!.summary.electionCategory).toBe("Councillorship Election");

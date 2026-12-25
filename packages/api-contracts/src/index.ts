@@ -967,6 +967,15 @@ export type PublicElectionSummary = {
   hasPublicEvidence: boolean;
 };
 
+export type PublicPortalStats = {
+  publishedElections: number;
+  publishedContests: number;
+  distinctPublishedPollingUnits: number;
+  publishedSubmissions: number;
+  totalValidVotes: number;
+  latestPublishedAt: string | null;
+};
+
 export type PublicPublishedElection = {
   id: string;
   name: string;

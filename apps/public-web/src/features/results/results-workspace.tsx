@@ -11,7 +11,6 @@ import type {
   PublicPublishedElection,
 } from "@election/api-contracts";
 import {
-  AlertCircleIcon,
   ArrowLeftIcon,
   ChevronRightIcon,
   MapPinIcon,
@@ -40,7 +39,6 @@ import {
   formatDateTime,
   formatNumber,
   formatStateLabel,
-  isElectionSynthetic,
   isFctLabel,
 } from "@/lib/public-api";
 
@@ -155,7 +153,6 @@ export function ResultsWorkspace({
   const [onlyWithPublished, setOnlyWithPublished] = useState(false);
 
   const contest = contests.find((item) => item.id === contestId) ?? contests[0];
-  const synthetic = isElectionSynthetic(election);
   const category = electionDisplayCategory(election);
   const scope = contest?.scopeLabel ?? electionScopeBadge(election);
 
@@ -268,11 +265,6 @@ export function ResultsWorkspace({
                   {scope}
                 </span>
                 <StatusBadge label="Published" />
-                {synthetic ? (
-                  <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                    Synthetic Test Data
-                  </span>
-                ) : null}
               </div>
 
               <h1 className="mt-2 font-serif text-2xl tracking-tight text-ink sm:text-3xl">
@@ -280,7 +272,7 @@ export function ResultsWorkspace({
               </h1>
 
               <p className="mt-1.5 text-sm text-muted">
-                <strong className="font-medium text-ink">{contest.name}</strong>
+                <strong className="font-medium text-ink">{cleanElectionTitle(contest.name)}</strong>
                 {contest.constituency ? ` · ${contest.constituency}` : ""}
                 {contest.jurisdictionLabel ? ` · ${contest.jurisdictionLabel}` : ""}
               </p>
@@ -305,7 +297,7 @@ export function ResultsWorkspace({
                   >
                     {contests.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name}
+                        {cleanElectionTitle(item.name)}
                         {item.publishedPollingUnits != null
                           ? ` (${item.publishedPollingUnits} PUs)`
                           : ""}
@@ -335,7 +327,7 @@ export function ResultsWorkspace({
                         : "border-line bg-white text-ink hover:bg-surface"
                     }`}
                   >
-                    <span className="font-semibold">{item.name}</span>
+                    <span className="font-semibold">{cleanElectionTitle(item.name)}</span>
                     {item.publishedPollingUnits != null && item.expectedPollingUnits != null ? (
                       <span className={active ? "ml-2 text-white/85" : "ml-2 text-muted"}>
                         {item.publishedPollingUnits}/{item.expectedPollingUnits} PUs
@@ -344,20 +336,6 @@ export function ResultsWorkspace({
                   </button>
                 );
               })}
-            </div>
-          ) : null}
-
-          {synthetic ? (
-            <div
-              role="note"
-              className="mt-4 flex items-center gap-2 rounded border border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-950"
-            >
-              <AlertCircleIcon size={15} className="text-amber-700" />
-              <span>
-                <strong>Synthetic Test Dataset:</strong> Figures shown below come from verified
-                synthetic test submissions for platform validation and are not official INEC
-                election results.
-              </span>
             </div>
           ) : null}
         </div>

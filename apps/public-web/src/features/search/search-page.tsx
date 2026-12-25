@@ -16,7 +16,6 @@ import {
   fetchPublicSearch,
   formatDate,
   formatNumber,
-  isElectionSynthetic,
   publicErrorMessage,
 } from "@/lib/public-api";
 
@@ -158,11 +157,6 @@ export function SearchPage({ query }: { query: string }) {
                               <span className="inline-flex items-center rounded border border-line px-2 py-0.5 text-xs text-muted">
                                 {electionScopeBadge(election)}
                               </span>
-                              {isElectionSynthetic(election) ? (
-                                <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                                  Synthetic Test
-                                </span>
-                              ) : null}
                             </div>
                             <p className="mt-1.5 font-semibold text-ink">
                               {cleanElectionTitle(election.name)}

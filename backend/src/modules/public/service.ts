@@ -8,6 +8,7 @@ import type {
   PublicGeoChild,
   PublicGeoLevel,
   PublicPartyResult,
+  PublicPortalStats,
   PublicPublishedContest,
   PublicPublishedElection,
   PublicSearchResult,
@@ -763,12 +764,51 @@ async function enrichPublishedElections(
   return enriched;
 }
 
+async function loadPortalStats(database: D1Database): Promise<PublicPortalStats> {
+  const row = await database
+    .prepare(
+      `SELECT
+         COUNT(DISTINCT p.election_id) AS publishedElections,
+         COUNT(DISTINCT p.contest_id) AS publishedContests,
+         COUNT(DISTINCT CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.polling_unit_id END) AS distinctPublishedPollingUnits,
+         COUNT(DISTINCT CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.id END) AS publishedSubmissions,
+         COALESCE(SUM(CASE WHEN rs.status IN ('SUBMITTED', 'CORRECTED') THEN rs.total_valid_votes ELSE 0 END), 0) AS totalValidVotes,
+         MAX(p.published_at) AS latestPublishedAt
+       FROM result_publications p
+       LEFT JOIN result_submissions rs
+         ON rs.election_id = p.election_id
+        AND rs.contest_id = p.contest_id
+        AND rs.status IN ('SUBMITTED', 'CORRECTED')
+       WHERE p.status = 'PUBLISHED'`,
+    )
+    .first<{
+      publishedElections: number;
+      publishedContests: number;
+      distinctPublishedPollingUnits: number;
+      publishedSubmissions: number;
+      totalValidVotes: number;
+      latestPublishedAt: string | null;
+    }>();
+  return {
+    publishedElections: Number(row?.publishedElections ?? 0),
+    publishedContests: Number(row?.publishedContests ?? 0),
+    distinctPublishedPollingUnits: Number(row?.distinctPublishedPollingUnits ?? 0),
+    publishedSubmissions: Number(row?.publishedSubmissions ?? 0),
+    totalValidVotes: Number(row?.totalValidVotes ?? 0),
+    latestPublishedAt: row?.latestPublishedAt ?? null,
+  };
+}
+
 export async function listPublicElections(
   database: D1Database,
   query: { search?: string; electionType?: string; page: number; pageSize: number },
   options?: { edgeCache?: boolean },
 ) {
-  const all = (await listPublishedElectionRows(database)).results ?? [];
+  const [publishedRowsRes, portalStats] = await Promise.all([
+    listPublishedElectionRows(database),
+    loadPortalStats(database),
+  ]);
+  const all = publishedRowsRes.results ?? [];
   const needle = query.search?.trim().toLowerCase() ?? "";
   const filtered = all.filter((row) => {
     if (query.electionType && row.electionType !== query.electionType) return false;
@@ -788,6 +828,7 @@ export async function listPublicElections(
     page: query.page,
     pageSize: query.pageSize,
     items,
+    portalStats,
     ...publicCacheMeta(latest),
   };
 }

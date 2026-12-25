@@ -1,6 +1,7 @@
 import type {
   PublicAggregateResult,
   PublicEvidenceItem,
+  PublicPortalStats,
   PublicPublishedContest,
   PublicPublishedElection,
   PublicSearchResult,
@@ -113,6 +114,7 @@ export type PublicElectionList = {
   page: number;
   pageSize: number;
   items: PublicPublishedElection[];
+  portalStats?: PublicPortalStats;
 };
 
 export type PublicElectionDetail = {
@@ -276,7 +278,10 @@ export function isElectionSynthetic(election: PublicPublishedElection): boolean 
 }
 
 export function cleanElectionTitle(name: string): string {
-  return name.replace(/^\[SYNTHETIC TEST\]\s*/i, "").trim();
+  return name
+    .replace(/^\[SYNTHETIC TEST\]\s*/i, "")
+    .replace(/\s*\(Synthetic\)\s*$/i, "")
+    .trim();
 }
 
 export function electionEntryHref(
