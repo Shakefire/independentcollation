@@ -23,6 +23,7 @@ export function Landing() {
   const router = useRouter();
   const [elections, setElections] = useState<PublicPublishedElection[]>([]);
   const [query, setQuery] = useState("");
+  const [showAllRecent, setShowAllRecent] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,12 +44,17 @@ export function Landing() {
     void loadElections();
   }, [loadElections]);
 
-  const recentElections = useMemo(() => {
-    const sorted = [...elections].sort((a, b) =>
+  const sortedRecentElections = useMemo(() => {
+    return [...elections].sort((a, b) =>
       b.latestPublishedAt.localeCompare(a.latestPublishedAt),
     );
-    return sorted.slice(0, RECENT_COUNT);
   }, [elections]);
+
+  const recentElections = useMemo(() => {
+    return showAllRecent
+      ? sortedRecentElections
+      : sortedRecentElections.slice(0, RECENT_COUNT);
+  }, [sortedRecentElections, showAllRecent]);
 
   const countsByGroup = useMemo(() => {
     const map = new Map<string, number>();
@@ -123,15 +129,22 @@ export function Landing() {
         ) : null}
 
         {!loading && !error ? (
-          <div className="mt-6 space-y-8">
-            {/* Upper Box: Most Recent or Ongoing Elections (IReV Screen 1) */}
+          <div className="mt-6">
+            {/* Upper Section: Most Recent or Ongoing Elections */}
             <section
               aria-labelledby="recent-elections-heading"
               className="rounded border border-sky-200 bg-white p-4 sm:p-5"
             >
-              <h2 id="recent-elections-heading" className="text-base font-medium text-muted">
-                Most Recent or ongoing elections
-              </h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 id="recent-elections-heading" className="text-base font-medium text-muted">
+                  Most Recent or ongoing elections
+                </h2>
+                {sortedRecentElections.length > 0 ? (
+                  <span className="text-xs text-muted">
+                    Showing {recentElections.length} of {sortedRecentElections.length}
+                  </span>
+                ) : null}
+              </div>
 
               {recentElections.length === 0 ? (
                 <div className="mt-4">
@@ -141,29 +154,60 @@ export function Landing() {
                   />
                 </div>
               ) : (
-                <ul className="mt-4 space-y-1">
-                  {recentElections.map((election, idx) => (
-                    <li
-                      key={election.id}
-                      className={idx % 2 === 0 ? "bg-[#f4f4f4]" : "bg-white"}
-                    >
-                      <Link
-                        href={electionEntryHref(election)}
-                        className="flex items-center gap-3 px-4 py-3.5 text-sm font-semibold text-pine underline decoration-pine/60 underline-offset-2 transition-colors hover:bg-pine-soft/50"
+                <>
+                  <ul className="mt-4 space-y-1">
+                    {recentElections.map((election, idx) => (
+                      <li
+                        key={election.id}
+                        className={idx % 2 === 0 ? "bg-[#f4f4f4]" : "bg-white"}
                       >
-                        <SearchIcon size={15} className="shrink-0 text-ink/75" />
-                        <span className="min-w-0">
-                          {cleanElectionTitle(election.name)} — {formatDate(election.electionDate)}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                        <Link
+                          href={electionEntryHref(election)}
+                          className="flex items-center gap-3 px-4 py-3.5 text-sm font-semibold text-pine underline decoration-pine/60 underline-offset-2 transition-colors hover:bg-pine-soft/50"
+                        >
+                          <SearchIcon size={15} className="shrink-0 text-ink/75" />
+                          <span className="min-w-0">
+                            {cleanElectionTitle(election.name)} — {formatDate(election.electionDate)}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {sortedRecentElections.length > RECENT_COUNT ? (
+                    <div className="mt-4 flex justify-end border-t border-line pt-3">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllRecent((prev) => !prev)}
+                        className="inline-flex min-h-9 items-center gap-1 rounded border border-line bg-white px-3.5 text-xs font-semibold text-pine transition-colors hover:border-pine hover:bg-pine-soft/50"
+                      >
+                        {showAllRecent
+                          ? "Show less"
+                          : `View more (${sortedRecentElections.length - RECENT_COUNT} more)`}
+                      </button>
+                    </div>
+                  ) : null}
+                </>
               )}
             </section>
 
-            {/* Lower Section: Election Types List (Presidential -> Councillor, View >) */}
-            <section aria-label="Election types">
+            {/* Clear Visual Separation & Lower Section: Browse by Election Type */}
+            <section
+              aria-labelledby="election-types-heading"
+              className="mt-10 border-t-2 border-line pt-8"
+            >
+              <div className="mb-4">
+                <h2
+                  id="election-types-heading"
+                  className="text-lg font-semibold tracking-tight text-ink"
+                >
+                  Browse by Election Type
+                </h2>
+                <p className="mt-1 text-xs text-muted">
+                  Select an election category to view all published elections of that type.
+                </p>
+              </div>
+
               <ul className="divide-y divide-line border-y border-line">
                 {IREV_ELECTION_TYPE_GROUPS.map((group, idx) => {
                   const count = countsByGroup.get(group.slug) ?? 0;

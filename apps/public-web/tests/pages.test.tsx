@@ -199,6 +199,7 @@ describe("public pages", () => {
     expect(screen.getByRole("heading", { name: /^Select Election type$/i })).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Most Recent or ongoing elections$/i })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: /^Browse by Election Type$/i })).toBeTruthy();
     });
     expect(screen.getByRole("link", { name: /Presidential election/i }).getAttribute("href")).toBe(
       "/elections/types/presidential",
